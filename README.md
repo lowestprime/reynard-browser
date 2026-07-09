@@ -2,8 +2,6 @@
 
 # Reynard Browser
 
-![Alt](https://repobeats.axiom.co/api/embed/bafaa1f9f4d5fae3505035d77e74b86429eeaf6d.svg "Repobeats analytics image")
-
 Reynard is a **Gecko-based** web browser for iOS 13+.
 
 Unlike other browsers on iOS that are forced to use Apple's **WebKit** engine (including Safari and all third-party browsers), Reynard uses **Gecko**. This is the same engine that powers the Firefox browser on desktop and Android devices.
