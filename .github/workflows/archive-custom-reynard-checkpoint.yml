@@ -1,0 +1,197 @@
+name: Archive Custom Reynard From Verified Header Payload Checkpoint
+
+on:
+  push:
+    branches: ['fork/0.23.3-recover-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: custom-reynard-recovery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    name: Compile current app and preserve exact released runtime
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APP_SOURCE_SHA: a733d7dd08f3e73095ffe1a2b87d299349c3e745
+      CHECKPOINT_SOURCE_SHA: ad4d359b86f968c0bcf819ee4e35791d948e31e0
+      CHECKPOINT_RUN_ID: '46581622611'
+      CHECKPOINT_ARTIFACT_ID: '15455569680'
+      CHECKPOINT_ARTIFACT_DIGEST: sha256:e17899a1ab2bffdab4015cfef352db49fcaa5942828fb28e3ee978576b3aaee3
+      OFFICIAL_IPA_SHA256: adb83d0d2885b591e06ffc130e8cfb32d825a594903914781b9c559417c42316
+    steps:
+      - name: Check out reviewed current app
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Set up matching Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Use the same Python version as the validated audit
+        run: |
+          brew install python@3.12
+          echo "$(brew --prefix python@3.12)/libexec/bin" >> "$GITHUB_PATH"
+
+      - name: Verify immutable checkpoint provenance and unchanged source inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p provenance
+          git merge-base --is-ancestor "$CHECKPOINT_SOURCE_SHA" HEAD
+          git diff --exit-code "$APP_SOURCE_SHA" HEAD -- browser engine patches support tools/development
+          git diff --exit-code "$CHECKPOINT_SOURCE_SHA" HEAD -- \
+            tools/release/build-app.sh tools/release/create-ipa.sh tools/release/audit-native-reuse.py
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECKPOINT_RUN_ID" --jq .head_sha)" = "$CHECKPOINT_SOURCE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CHECKPOINT_ARTIFACT_ID" > provenance/checkpoint-artifact.json
+          python3 - <<'PY'
+          import json, os
+          data = json.load(open('provenance/checkpoint-artifact.json'))
+          assert data['workflow_run']['head_sha'] == os.environ['CHECKPOINT_SOURCE_SHA']
+          assert data['workflow_run']['id'] == int(os.environ['CHECKPOINT_RUN_ID'])
+          assert data['digest'] == os.environ['CHECKPOINT_ARTIFACT_DIGEST']
+          assert data['name'] == 'verified-gecko-header-payload-' + os.environ['CHECKPOINT_SOURCE_SHA']
+          assert not data['expired']
+          PY
+          git rev-parse HEAD > provenance/SOURCE_COMMIT.txt
+          printf '%s\n' "$APP_SOURCE_SHA" > provenance/APP_SOURCE_COMMIT.txt
+          printf '%s\n' "$CHECKPOINT_SOURCE_SHA" > provenance/CHECKPOINT_SOURCE_COMMIT.txt
+          xcodebuild -version > provenance/xcode-version.txt
+          xcrun --sdk iphoneos --show-sdk-version > provenance/ios-sdk-version.txt
+
+      - name: Download exact genuine-header and native payload checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-gecko-header-payload-ad4d359b86f968c0bcf819ee4e35791d948e31e0
+          path: provenance/checkpoint
+          run-id: ${{ env.CHECKPOINT_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify checkpoint hash and safe preserved layout
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, tarfile
+          root = Path('provenance/checkpoint')
+          archive = root / 'verified-gecko-checkpoint.tar.gz'
+          expected = (root / 'verified-gecko-checkpoint.tar.gz.sha256').read_text().split()[0]
+          with archive.open('rb') as stream:
+              assert hashlib.file_digest(stream, 'sha256').hexdigest() == expected
+          allowed = ('engine/firefox/obj-aarch64-apple-ios/dist/include', 'engine/firefox/obj-aarch64-apple-ios/dist/bin', 'engine/firefox/toolkit/mozapps/extensions/default-theme', 'browser/Reynard/JIT/RPPairing/libidevice_ffi.a')
+          def safe(name):
+              path = PurePosixPath(name)
+              return not path.is_absolute() and '..' not in path.parts and any(name.rstrip('/') == p or name.startswith(p + '/') for p in allowed)
+          with tarfile.open(archive, 'r:gz') as tar:
+              for member in tar.getmembers():
+                  assert safe(member.name), member.name
+                  assert member.isfile() or member.isdir() or member.islnk(), member.name
+                  if member.islnk():
+                      assert safe(member.linkname), member.linkname
+          assert (root / 'xcode-version.txt').read_bytes() == Path('provenance/xcode-version.txt').read_bytes()
+          assert (root / 'ios-sdk-version.txt').read_bytes() == Path('provenance/ios-sdk-version.txt').read_bytes()
+          PY
+          tar -xzf provenance/checkpoint/verified-gecko-checkpoint.tar.gz
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json, stat
+          root = Path('provenance/checkpoint')
+          dist = Path('engine/firefox/obj-aarch64-apple-ios/dist')
+          def digest(path):
+              with path.open('rb') as stream:
+                  return hashlib.file_digest(stream, 'sha256').hexdigest()
+          headers = json.loads((root / 'genuine-header-export.json').read_text())
+          for relative, expected in headers['headers'].items():
+              assert digest(dist / 'include' / relative) == expected['sha256'], relative
+          staged = json.loads((root / 'staged-engine.json').read_text())
+          for record in staged['files']:
+              path = dist / 'bin' / record['dist_relative']
+              assert digest(path) == record['staged_sha256'], record['dist_relative']
+              assert stat.S_IMODE(path.stat().st_mode) == int(record['mode'], 8), record['dist_relative']
+          assert (dist / 'bin/.purgecaches').read_bytes() == b'\n'
+          assert not (dist / 'bin/libswift_Concurrency.dylib').exists()
+          assert Path('browser/Reynard/JIT/RPPairing/libidevice_ffi.a').stat().st_size > 0
+          print('Verified six genuine headers, all 2718 staged files/modes, cache marker and matching idevice library')
+          PY
+
+      - name: Obtain exact official runtime reference
+        run: |
+          set -euo pipefail
+          mkdir -p provenance/official
+          curl --fail --location --retry 3 --output provenance/official/Reynard.ipa \
+            https://github.com/minh-ton/reynard-browser/releases/download/0.23.3/Reynard.ipa
+          printf '%s  %s\n' "$OFFICIAL_IPA_SHA256" provenance/official/Reynard.ipa | shasum -a 256 --check
+          python3 - <<'PY'
+          import gzip, pathlib
+          pathlib.Path('provenance/official-dist-bin-map.json').write_bytes(gzip.decompress(pathlib.Path('tools/release/official-gecko-161-map.json.gz').read_bytes()))
+          PY
+
+      - name: Compile and link unchanged current app and extensions
+        run: ./tools/release/build-app.sh --no-signing
+
+      - name: Restore exact original compatibility runtime after linking
+        run: |
+          set -euo pipefail
+          runtime=dist/Reynard.xcarchive/Products/Applications/Reynard.app/Frameworks/libswift_Concurrency.dylib
+          python3 tools/release/restore-pinned-swift-runtime.py \
+            --reference provenance/official/Reynard.ipa \
+            --runtime "$runtime" \
+            --audit-helper tools/release/audit-native-reuse.py \
+            --output provenance/swift-runtime-restoration.json
+          codesign --verify --verbose "$runtime"
+
+      - name: Package and require every original audit gate
+        run: |
+          set -euo pipefail
+          ./tools/release/create-ipa.sh
+          python3 tools/release/verify-custom-ipa.py dist/Reynard.ipa
+          python3 tools/release/audit-native-reuse.py \
+            --reference provenance/official/Reynard.ipa \
+            --candidate dist/Reynard.ipa \
+            --reference-map provenance/official-dist-bin-map.json \
+            --output provenance/native-reuse-audit
+          shasum -a 256 dist/Reynard.ipa > dist/Reynard.ipa.sha256
+          cp provenance/SOURCE_COMMIT.txt provenance/APP_SOURCE_COMMIT.txt provenance/CHECKPOINT_SOURCE_COMMIT.txt dist/
+          printf '%s\n' "$OFFICIAL_IPA_SHA256" > dist/OFFICIAL_ENGINE_IPA_SHA256.txt
+          tar -czf dist/build-provenance.tar.gz \
+            --exclude=provenance/official --exclude=provenance/official-dist-bin-map.json \
+            --exclude=provenance/checkpoint/verified-gecko-checkpoint.tar.gz provenance
+
+      - name: Upload fully verified current custom IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-custom-verified-native-${{ github.sha }}
+          path: |
+            dist/Reynard.ipa
+            dist/Reynard.ipa.sha256
+            dist/SOURCE_COMMIT.txt
+            dist/APP_SOURCE_COMMIT.txt
+            dist/CHECKPOINT_SOURCE_COMMIT.txt
+            dist/OFFICIAL_ENGINE_IPA_SHA256.txt
+            dist/build-provenance.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Retain diagnostics and failed package for exact inspection
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-recovery-diagnostics-${{ github.sha }}
+          path: |
+            provenance/*.txt
+            provenance/*.json
+            provenance/native-reuse-audit
+            provenance/libswift_Concurrency.before-restoration.dylib
+            dist/Reynard.ipa
+          if-no-files-found: ignore
+          retention-days: 7
