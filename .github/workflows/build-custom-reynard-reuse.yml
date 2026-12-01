@@ -1,0 +1,205 @@
+name: Build Custom Reynard With Verified Official Native Gecko
+
+on:
+  push:
+    branches: ['fork/0.23.3-reuse-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-reynard-reuse-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    name: Export matching headers and compile current app
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      APP_SOURCE_SHA: a733d7dd08f3e73095ffe1a2b87d299349c3e745
+      UPSTREAM_SOURCE_SHA: 337bc70141cbe52f2a6d57ff50f051f12041a53e
+      FIREFOX_SOURCE_SHA: 9c70d5d48c866afc2e581d6b7ff6de98a1371d99
+      OFFICIAL_IPA_SHA256: adb83d0d2885b591e06ffc130e8cfb32d825a594903914781b9c559417c42316
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: custom-standard-gecko161
+    steps:
+      - name: Check out exact current app source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Verify immutable source and native engine input equivalence
+        run: |
+          set -euo pipefail
+          mkdir -p provenance
+          git merge-base --is-ancestor "$APP_SOURCE_SHA" HEAD
+          git diff --exit-code "$APP_SOURCE_SHA" HEAD -- browser engine patches support tools/development
+          git diff --exit-code "$UPSTREAM_SOURCE_SHA" "$APP_SOURCE_SHA" -- \
+            engine support tools/development/build-gecko.sh tools/development/update-gecko.sh \
+            tools/development/apply-patches.sh tools/development/build-idevice.sh \
+            browser/Scripts browser/Configuration browser/GeckoView/Runtime browser/GeckoView/Bridge
+          python3 - <<'PY'
+          import os, subprocess
+          actual = set(subprocess.check_output(['git', 'diff', '--name-only', os.environ['UPSTREAM_SOURCE_SHA'], os.environ['APP_SOURCE_SHA'], '--', 'patches', 'browser/GeckoView'], text=True).splitlines())
+          expected = {'browser/GeckoView/Session/GeckoSession+GoogleDocs.swift', 'patches/mobile/shared/actors/zz_GoogleDocsInteraction.sys.mjs.patch', 'patches/mobile/shared/modules/geckoview/zz_GoogleDocsInteraction.sys.mjs.patch'}
+          assert actual == expected, (actual, expected)
+          PY
+          git rev-parse HEAD > provenance/SOURCE_COMMIT.txt
+          printf '%s\n' "$APP_SOURCE_SHA" > provenance/APP_SOURCE_COMMIT.txt
+          printf '%s\n' "$UPSTREAM_SOURCE_SHA" > provenance/OFFICIAL_SOURCE_COMMIT.txt
+          git diff --name-status "$UPSTREAM_SOURCE_SHA" HEAD > provenance/source-changes.txt
+
+      - name: Set up matching Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Parse Swift and exercise actual CSV conversion fixtures
+        run: |
+          set -euo pipefail
+          xcodebuild -version | tee provenance/xcode-version.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee provenance/ios-sdk-version.txt
+          find browser/Reynard browser/GeckoView -name '*.swift' -print0 | xargs -0 xcrun swiftc -frontend -parse
+          python3 tools/development/test-custom-csv.py
+
+      - name: Install unchanged upstream build dependencies
+        run: |
+          brew install python@3.12 lld cbindgen llvm ldid
+          echo "$(brew --prefix python@3.12)/libexec/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+
+      - name: Initialize exact Firefox and idevice sources
+        run: |
+          set -euo pipefail
+          git submodule sync --recursive
+          git submodule update --init --recursive support/idevice
+          git submodule update --init --depth 1 engine/firefox
+          ./tools/development/update-gecko.sh
+          test "$(git -C engine/firefox rev-parse HEAD)" = "$FIREFOX_SOURCE_SHA"
+          test "$(tr -d '\r\n' < engine/release.txt)" = FIREFOX_161_0_RELEASE
+          git -C engine/firefox rev-parse HEAD > provenance/FIREFOX_SOURCE_COMMIT.txt
+
+      - name: Apply exact upstream and two custom JavaScript patches
+        run: ./tools/development/apply-patches.sh < /dev/null
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+          components: llvm-tools-preview
+
+      - name: Record Rust cache identity
+        id: rust_toolchain
+        run: |
+          set -euo pipefail
+          rustc -Vv | tee provenance/rustc-version.txt
+          rustup show active-toolchain | tee provenance/rust-toolchain.txt
+          rust_host="$(rustc -Vv | sed -n 's/^host: //p')"
+          "$(rustc --print sysroot)/lib/rustlib/$rust_host/bin/rust-objcopy" --version | tee provenance/rust-objcopy-version.txt
+          echo "hash=$(rustc -Vv | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore matching Gecko dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.mozbuild
+          key: custom-gecko-deps-${{ steps.rust_toolchain.outputs.hash }}-${{ hashFiles('engine/release.txt') }}
+          restore-keys: |
+            custom-gecko-deps-${{ steps.rust_toolchain.outputs.hash }}-
+
+      - name: Restore idevice build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            support/idevice/target
+            browser/Reynard/JIT/RPPairing/libidevice_ffi.a
+          key: custom-idevice-${{ steps.rust_toolchain.outputs.hash }}-${{ hashFiles('support/idevice/Cargo.lock', 'support/idevice/Cargo.toml', 'tools/development/build-idevice.sh') }}
+
+      - name: Set up unchanged compiler cache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Generate genuine headers using configure and both export tiers
+        env:
+          CC: clang
+          CXX: clang++
+          LD: ld64.lld
+          MOZ_NOSPAM: '1'
+        run: python3 tools/release/export-matching-gecko-headers.py
+
+      - name: Download and verify exact official native engine package
+        run: |
+          set -euo pipefail
+          mkdir -p provenance/official
+          curl --fail --location --retry 3 --output provenance/official/Reynard.ipa \
+            https://github.com/minh-ton/reynard-browser/releases/download/0.23.3/Reynard.ipa
+          printf '%s  %s\n' "$OFFICIAL_IPA_SHA256" provenance/official/Reynard.ipa | shasum -a 256 --check
+          python3 - <<'PY'
+          import gzip, pathlib
+          pathlib.Path('provenance/official-dist-bin-map.json').write_bytes(gzip.decompress(pathlib.Path('tools/release/official-gecko-161-map.json.gz').read_bytes()))
+          PY
+
+      - name: Stage byte-verified engine and exact patched JavaScript
+        run: |
+          python3 tools/release/stage-official-engine.py \
+            --reference provenance/official/Reynard.ipa \
+            --reference-map provenance/official-dist-bin-map.json \
+            --firefox engine/firefox \
+            --output provenance/staged-engine.json
+
+      - name: Build current idevice support
+        run: ./tools/development/build-idevice.sh
+
+      - name: Compile and archive current Swift app and both extensions
+        run: ./tools/release/build-app.sh --no-signing
+
+      - name: Create standard IPA and verify exact native and resource preservation
+        run: |
+          set -euo pipefail
+          ./tools/release/create-ipa.sh
+          python3 tools/release/verify-custom-ipa.py dist/Reynard.ipa
+          python3 tools/release/audit-native-reuse.py \
+            --reference provenance/official/Reynard.ipa \
+            --candidate dist/Reynard.ipa \
+            --reference-map provenance/official-dist-bin-map.json \
+            --output provenance/native-reuse-audit
+          shasum -a 256 dist/Reynard.ipa > dist/Reynard.ipa.sha256
+          cp provenance/SOURCE_COMMIT.txt provenance/APP_SOURCE_COMMIT.txt dist/
+          printf '%s\n' "$OFFICIAL_IPA_SHA256" > dist/OFFICIAL_ENGINE_IPA_SHA256.txt
+          tar -czf dist/build-provenance.tar.gz \
+            --exclude=provenance/official --exclude=provenance/official-dist-bin-map.json provenance
+
+      - name: Upload verified custom IPA and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-custom-verified-native-${{ github.sha }}
+          path: |
+            dist/Reynard.ipa
+            dist/Reynard.ipa.sha256
+            dist/SOURCE_COMMIT.txt
+            dist/APP_SOURCE_COMMIT.txt
+            dist/OFFICIAL_ENGINE_IPA_SHA256.txt
+            dist/build-provenance.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-reuse-diagnostics-${{ github.sha }}
+          path: |
+            provenance/*.txt
+            provenance/*.json
+            provenance/*.mozconfig
+            provenance/native-reuse-audit
+            engine/firefox/obj-aarch64-apple-ios/config.log
+            engine/firefox/obj-aarch64-apple-ios/.mozbuild/logs
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

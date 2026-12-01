@@ -75,6 +75,10 @@ jobs:
           checkpoint_bin="engine/firefox/obj-aarch64-apple-ios/dist/bin"
           chmod 755 "$checkpoint_bin"/{XUL,pingsender,plugin-container,xpcshell,pk12util,certutil}
           chmod 755 "$checkpoint_bin"/*.dylib
+          # upload-artifact excludes hidden files unless explicitly enabled.
+          # Restore the exact upstream marker so changed JS cannot reuse stale caches.
+          printf '\n' > "$checkpoint_bin/.purgecaches"
+          printf '%s  %s\n' 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b "$checkpoint_bin/.purgecaches" | shasum -a 256 --check
           shasum -a 256 engine/firefox/obj-aarch64-apple-ios/dist/bin/XUL
 
       - name: Install packaging dependencies
@@ -101,6 +105,11 @@ jobs:
           set -euo pipefail
           ./tools/release/create-ipa.sh
           python3 tools/release/verify-custom-ipa.py dist/Reynard.ipa
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('dist/Reynard.ipa') as archive:
+              assert archive.read('Payload/Reynard.app/Frameworks/GeckoView.framework/Frameworks/.purgecaches') == b'\n'
+          PY
           shasum -a 256 dist/Reynard.ipa > dist/Reynard.ipa.sha256
           git rev-parse HEAD > dist/SOURCE_COMMIT.txt
           printf '%s\n' "$ENGINE_SOURCE_SHA" > dist/ENGINE_SOURCE_COMMIT.txt
