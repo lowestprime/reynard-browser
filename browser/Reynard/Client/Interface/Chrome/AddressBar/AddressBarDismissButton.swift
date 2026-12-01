@@ -55,7 +55,7 @@ final class AddressBarDismissButton: UIButton {
         backgroundColor = UIColor { traitCollection in
             traitCollection.userInterfaceStyle == .dark ? .tertiarySystemBackground : .systemBackground
         }
-        tintColor = .label
+        BrowserAppearance.applyAccent(to: self)
         layer.cornerCurve = .continuous
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowRadius = UX.dismissButtonShadowRadius

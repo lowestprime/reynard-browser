@@ -69,6 +69,9 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
     }
     private var layoutState = LayoutState(mode: .standard)
     private var session: GeckoSession?
+    private weak var googleDocsTab: Tab?
+    private let googleDocsInteraction = GoogleDocsInteractionController()
+    var onGoogleDocsPageZoomChange: ((Int) -> Void)?
     private var dynamicToolbarMaxHeight: CGFloat = 0
     private var dynamicToolbarMinHeight: CGFloat = 0
     private var contentBottomOffset: CGFloat = 0
@@ -115,6 +118,10 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
         configureConstraints()
         configureHistoryNavigation()
         configureObservers()
+        googleDocsInteraction.install(in: self)
+        googleDocsInteraction.onPageZoomLevelChange = { [weak self] level in
+            self?.onGoogleDocsPageZoomChange?(level)
+        }
         applyState()
     }
     
@@ -145,7 +152,7 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
     
     private func configureAppearance() {
         translatesAutoresizingMaskIntoConstraints = false
-        backgroundColor = .systemBackground
+        backgroundColor = BrowserAppearance.backgroundColor
     }
     
     private func configureHierarchy() {
@@ -154,7 +161,7 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
         historyTransitionOverlayView.translatesAutoresizingMaskIntoConstraints = false
         overlayContentView.translatesAutoresizingMaskIntoConstraints = false
         historyPreviewImageView.isHidden = true
-        historyPreviewImageView.backgroundColor = .systemBackground
+        historyPreviewImageView.backgroundColor = BrowserAppearance.backgroundColor
         historyPreviewImageView.contentMode = .scaleAspectFill
         historyPreviewImageView.clipsToBounds = true
         historyTransitionOverlayView.isHidden = true
@@ -223,6 +230,10 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
     }
     
     private func configureObservers() {
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(googleDocsCompatibilityDidChange),
+            name: .googleDocsCompatibilityDidChange, object: nil
+        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(appearanceGestureSettingsDidChange),
@@ -544,6 +555,7 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
     func setTab(_ tab: Tab?, pageBackgroundColor: UIColor? = nil) {
         resetHistoryNavigation()
         self.session = tab?.session
+        refreshGoogleDocsCompatibility(for: tab)
         resetFocusedInputRelocation()
         webContentView.setTab(tab, pageBackgroundColor: pageBackgroundColor)
         onAppearanceChanged?()
@@ -591,6 +603,26 @@ final class ContentView: UIView, UIGestureRecognizerDelegate {
         set { webContentView.keyCommandDelegate = newValue }
     }
     
+    func addWebViewGestureRecognizer(_ recognizer: UIGestureRecognizer) {
+        webContentView.addWebViewGestureRecognizer(recognizer)
+    }
+
+    func refreshGoogleDocsCompatibility(for tab: Tab?) {
+        googleDocsTab = tab
+        googleDocsInteraction.update(
+            session: tab?.session, url: tab?.url,
+            pageZoomLevel: tab?.session.settings.pageZoom.level ?? PageZoomLevels.defaultLevel
+        )
+    }
+
+    func setGoogleDocsKeyboardVisible(_ visible: Bool) {
+        googleDocsInteraction.setKeyboardVisible(visible)
+    }
+
+    @objc private func googleDocsCompatibilityDidChange() {
+        refreshGoogleDocsCompatibility(for: googleDocsTab)
+    }
+
     func addWebViewInteraction(_ interaction: UIInteraction) {
         webContentView.addWebViewInteraction(interaction)
     }

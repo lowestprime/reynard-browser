@@ -1,0 +1,27 @@
+diff --git a/mobile/shared/modules/geckoview/GeckoViewContent.sys.mjs b/mobile/shared/modules/geckoview/GeckoViewContent.sys.mjs
+index 7f06d28942d70fec834df54e6d88afe76776566d..8c9272056ff0789e7c781bfeaef67f5b0ed4c738 100644
+--- a/mobile/shared/modules/geckoview/GeckoViewContent.sys.mjs
++++ b/mobile/shared/modules/geckoview/GeckoViewContent.sys.mjs
+@@ -32,6 +32,9 @@
+       "GeckoView:Autofill:FillOneTimeCode",
+       "GeckoView:Autofill:FillCredentials",
+       "GeckoView:GetFocusedInputMetrics",
++      "GeckoView:GoogleDocsPan",
++      "GeckoView:GoogleDocsContextMenu",
++      "GeckoView:GoogleDocsClipboardCommand",
+       "GeckoView:FetchImage",
+     ]);
+   }
+@@ -182,6 +185,12 @@
+ 
+     // New events
+     switch (aEvent) {
++      case "GeckoView:GoogleDocsPan":
++      case "GeckoView:GoogleDocsContextMenu":
++      case "GeckoView:GoogleDocsClipboardCommand":
++        this.browser.browsingContext.currentWindowGlobal
++          ?.getActor("GeckoViewContent").sendAsyncMessage(aEvent, aData);
++        return;
+       case "GeckoView:Autofill:FillOneTimeCode":
+         this._fillOneTimeCode(aData, aCallback);
+         return;

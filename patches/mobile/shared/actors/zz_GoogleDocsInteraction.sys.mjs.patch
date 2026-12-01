@@ -1,0 +1,334 @@
+diff --git a/mobile/shared/actors/GeckoViewContentChild.sys.mjs b/mobile/shared/actors/GeckoViewContentChild.sys.mjs
+index 8f2cc35ead7f0493d6d2f84110834eac88a21e3c..1f3cc9f6c3318e169391ca382f0201dd1fb1f4f3 100644
+--- a/mobile/shared/actors/GeckoViewContentChild.sys.mjs
++++ b/mobile/shared/actors/GeckoViewContentChild.sys.mjs
+@@ -68,6 +68,313 @@
+     return windowUtils.SCROLL_MODE_SMOOTH;
+   }
+ 
++
++  isGoogleDocsDocument() {
++    const { contentWindow } = this;
++    if (!contentWindow || this.browsingContext?.parent || contentWindow.location?.protocol !== "https:") {
++      return false;
++    }
++
++    const host = contentWindow.location?.hostname?.toLowerCase() || "";
++    return host === "docs.google.com" || host.endsWith(".docs.google.com");
++  }
++
++  googleDocsIsEditableElement(element) {
++    const win = element?.ownerDocument?.defaultView;
++    return !!win && (element.isContentEditable ||
++      (win.HTMLInputElement?.isInstance(element) && element.mozIsTextField(false)) ||
++      win.HTMLTextAreaElement?.isInstance(element));
++  }
++
++  googleDocsParentElement(element) {
++    if (!element) {
++      return null;
++    }
++    return element.parentElement || element.getRootNode?.()?.host || null;
++  }
++
++  googleDocsScrollableAncestor(element, axis) {
++    const { contentWindow } = this;
++    let candidate = element;
++    while (candidate && candidate !== contentWindow.document.documentElement) {
++      if (candidate.nodeType === contentWindow.Node.ELEMENT_NODE) {
++        const style = contentWindow.getComputedStyle(candidate);
++        const overflow = axis === "x" ? style.overflowX : style.overflowY;
++        const permitsScroll = /^(auto|scroll|overlay)$/.test(overflow);
++        const hasScrollRange =
++          axis === "x"
++            ? candidate.scrollWidth > candidate.clientWidth + 1
++            : candidate.scrollHeight > candidate.clientHeight + 1;
++        if (permitsScroll && hasScrollRange) {
++          return candidate;
++        }
++      }
++      candidate = this.googleDocsParentElement(candidate);
++    }
++    return null;
++  }
++
++  googleDocsClamp(value, minimum, maximum) {
++    return Math.min(maximum, Math.max(minimum, value));
++  }
++
++  googleDocsCoordinates(data) {
++    const { contentWindow } = this;
++    const viewport = contentWindow.visualViewport;
++    const viewportWidth = viewport?.width || contentWindow.innerWidth;
++    const viewportHeight = viewport?.height || contentWindow.innerHeight;
++    if (viewportWidth <= 0 || viewportHeight <= 0) {
++      return null;
++    }
++
++    const clientX =
++      this.googleDocsClamp(Number(data.xRatio) || 0, 0, 1) * viewportWidth;
++    const clientY =
++      this.googleDocsClamp(Number(data.yRatio) || 0, 0, 1) * viewportHeight;
++    return { clientX, clientY, viewportWidth, viewportHeight };
++  }
++
++  googleDocsTargetAt(data) {
++    const { contentWindow } = this;
++    const coordinates = this.googleDocsCoordinates(data);
++    if (!coordinates) {
++      return null;
++    }
++
++    return {
++      ...coordinates,
++      target: contentWindow.document.elementFromPoint(
++        coordinates.clientX,
++        coordinates.clientY
++      ),
++    };
++  }
++
++  handleGoogleDocsPan(data) {
++    if (!this.isGoogleDocsDocument()) {
++      this.googleDocsPanTarget = null;
++      return;
++    }
++
++    const { contentWindow } = this;
++    const phase = data.phase;
++    if (phase === "ended" || phase === "cancelled") {
++      this.googleDocsPanTarget = null;
++      return;
++    }
++
++    const hit = this.googleDocsTargetAt(data);
++    if (!hit) {
++      return;
++    }
++
++    if (phase === "began") {
++      this.googleDocsPanTarget = hit.target;
++      return;
++    }
++    if (phase !== "changed") {
++      return;
++    }
++
++    const target = this.googleDocsPanTarget?.isConnected
++      ? this.googleDocsPanTarget
++      : hit.target;
++    if (!target) {
++      return;
++    }
++
++    const focusedElement =
++      Services.focus.focusedElement || contentWindow.document.activeElement;
++    if (
++      this.googleDocsIsEditableElement(target) &&
++      !data.keyboardVisible &&
++      focusedElement !== target
++    ) {
++      return;
++    }
++
++    const deltaX =
++      this.googleDocsClamp(Number(data.deltaXRatio) || 0, -0.35, 0.35) *
++      hit.viewportWidth;
++    const deltaY =
++      this.googleDocsClamp(Number(data.deltaYRatio) || 0, -0.35, 0.35) *
++      hit.viewportHeight;
++    if (Math.abs(deltaX) < 0.25 && Math.abs(deltaY) < 0.25) {
++      return;
++    }
++
++    try {
++      const lineDeltaX =
++        deltaX > 0 ? Math.ceil(deltaX) : Math.floor(deltaX);
++      const lineDeltaY =
++        deltaY > 0 ? Math.ceil(deltaY) : Math.floor(deltaY);
++      contentWindow.windowUtils.sendWheelEvent(
++        hit.clientX,
++        hit.clientY,
++        deltaX,
++        deltaY,
++        0,
++        contentWindow.WheelEvent.DOM_DELTA_PIXEL,
++        0,
++        lineDeltaX,
++        lineDeltaY,
++        0
++      );
++    } catch {
++      const scrollXTarget =
++        Math.abs(deltaX) >= 0.25
++          ? this.googleDocsScrollableAncestor(target, "x")
++          : null;
++      const scrollYTarget =
++        Math.abs(deltaY) >= 0.25
++          ? this.googleDocsScrollableAncestor(target, "y")
++          : null;
++
++      if (scrollXTarget && scrollXTarget === scrollYTarget) {
++        scrollXTarget.scrollBy({
++          left: deltaX,
++          top: deltaY,
++          behavior: "auto",
++        });
++        return;
++      }
++
++      if (scrollXTarget) {
++        scrollXTarget.scrollBy({ left: deltaX, top: 0, behavior: "auto" });
++      } else if (Math.abs(deltaX) >= 0.25) {
++        contentWindow.scrollBy({ left: deltaX, top: 0, behavior: "auto" });
++      }
++
++      if (scrollYTarget) {
++        scrollYTarget.scrollBy({ left: 0, top: deltaY, behavior: "auto" });
++      } else if (Math.abs(deltaY) >= 0.25) {
++        contentWindow.scrollBy({ left: 0, top: deltaY, behavior: "auto" });
++      }
++    }
++  }
++
++  handleGoogleDocsContextMenu(data) {
++    if (!this.isGoogleDocsDocument()) {
++      return;
++    }
++
++    const { contentWindow } = this;
++    const hit = this.googleDocsTargetAt(data);
++    if (!hit?.target) {
++      return;
++    }
++    this.googleDocsClipboardTargetElement = hit.target;
++
++    try {
++      const utils = contentWindow.windowUtils;
++      utils.sendMouseEvent("mousemove", hit.clientX, hit.clientY, 0, 0, 0);
++      utils.sendMouseEvent("mousedown", hit.clientX, hit.clientY, 2, 1, 0);
++      utils.sendMouseEvent("contextmenu", hit.clientX, hit.clientY, 2, 1, 0);
++      utils.sendMouseEvent("mouseup", hit.clientX, hit.clientY, 2, 1, 0);
++      return;
++    } catch {}
++
++    const event = new contentWindow.MouseEvent("contextmenu", {
++      bubbles: true,
++      cancelable: true,
++      composed: true,
++      view: contentWindow,
++      button: 2,
++      buttons: 0,
++      clientX: hit.clientX,
++      clientY: hit.clientY,
++      screenX: contentWindow.screenX + hit.clientX,
++      screenY: contentWindow.screenY + hit.clientY,
++    });
++    hit.target.dispatchEvent(event);
++  }
++
++  googleDocsClipboardTarget(data) {
++    const { contentWindow } = this;
++    const focusedElement =
++      Services.focus.focusedElement || contentWindow.document.activeElement;
++    const focusedWindow = focusedElement?.ownerDocument?.defaultView;
++    if (focusedWindow?.top === contentWindow &&
++        focusedWindow.location.origin === contentWindow.location.origin) {
++      return focusedElement;
++    }
++
++    if (this.googleDocsClipboardTargetElement?.isConnected) {
++      return this.googleDocsClipboardTargetElement;
++    }
++
++    return this.googleDocsTargetAt(data)?.target || contentWindow.document.body;
++  }
++
++  handleGoogleDocsClipboardCommand(data) {
++    if (!this.isGoogleDocsDocument()) {
++      return;
++    }
++
++    const { contentWindow } = this;
++    const command = data.command;
++    const target = this.googleDocsClipboardTarget(data);
++    if (!target) {
++      return;
++    }
++
++    const commandWindow = target.ownerDocument?.defaultView || contentWindow;
++    const commandDocument = target.ownerDocument || contentWindow.document;
++    if (command === "copy") {
++      try {
++        commandDocument.execCommand("copy");
++      } catch {}
++      return;
++    }
++
++    if (command !== "pastePlainText" && command !== "pasteMarkdown") {
++      return;
++    }
++
++    const text = typeof data.text === "string" ? data.text : "";
++    if (!text.length) {
++      return;
++    }
++
++    try {
++      target.focus?.({ preventScroll: true });
++    } catch {
++      try {
++        target.focus?.();
++      } catch {}
++    }
++
++    let handled = false;
++    try {
++      const transfer = new commandWindow.DataTransfer();
++      transfer.setData("text/plain", text);
++      if (command === "pasteMarkdown") {
++        transfer.setData("text/markdown", text);
++      }
++      const pasteEvent = new commandWindow.ClipboardEvent("paste", {
++        bubbles: true,
++        cancelable: true,
++        composed: true,
++        clipboardData: transfer,
++      });
++      handled = !target.dispatchEvent(pasteEvent);
++    } catch {}
++
++    if (handled) {
++      return;
++    }
++
++    try {
++      if (commandDocument.execCommand("insertText", false, text)) {
++        return;
++      }
++    } catch {}
++
++    // If neither the editor's paste handler nor native insertText accepts this
++    // user-initiated request, leave the document untouched. Rich Markdown
++    // conversion depends on Google Docs and is deliberately not synthesized.
++  }
++
+   collectSessionState() {
+     const { docShell, contentWindow } = this;
+     const history = lazy.SessionHistory.collect(docShell);
+@@ -118,6 +425,15 @@
+ 
+     // New events (isn't Gecko's default)
+     switch (name) {
++      case "GeckoView:GoogleDocsPan":
++        this.handleGoogleDocsPan(message.data);
++        return;
++      case "GeckoView:GoogleDocsContextMenu":
++        this.handleGoogleDocsContextMenu(message.data);
++        return;
++      case "GeckoView:GoogleDocsClipboardCommand":
++        this.handleGoogleDocsClipboardCommand(message.data);
++        return;
+       case "GetFocusedInputMetrics":
+         return this.getFocusedInputMetrics();
+       case "FetchImage":

@@ -18,16 +18,18 @@ final class CompatibilityPreferencesViewController: SettingsTableViewController 
     
     private enum Row {
         case useAndroidUserAgent
+        case googleDocsCompatibility
         case advancedOptions
         case userAgentOverrides
     }
     
     private let androidUserAgentSwitch = UISwitch()
+    private let googleDocsSwitch = UISwitch()
     
     private var displayedRows: [Row] {
         return Prefs.CompatibilitySettings.useAndroidUserAgent
-        ? [.useAndroidUserAgent, .advancedOptions]
-        : [.useAndroidUserAgent, .userAgentOverrides]
+        ? [.useAndroidUserAgent, .advancedOptions, .googleDocsCompatibility]
+        : [.useAndroidUserAgent, .userAgentOverrides, .googleDocsCompatibility]
     }
     
     private var compatibilityUserAgentName: String {
@@ -91,6 +93,14 @@ final class CompatibilityPreferencesViewController: SettingsTableViewController 
             cell.selectionStyle = .none
             cell.accessoryView = androidUserAgentSwitch
             return cell
+        case .googleDocsCompatibility:
+            let cell = SettingsTableViewCell(style: .subtitle, reuseIdentifier: nil)
+            cell.textLabel?.text = "Google Docs Desktop Compatibility"
+            cell.detailTextLabel?.text = "Desktop editing, touch gestures and text paste. Reload Docs after changing."
+            cell.detailTextLabel?.numberOfLines = 0
+            cell.selectionStyle = .none
+            cell.accessoryView = googleDocsSwitch
+            return cell
         case .advancedOptions:
             let cell = SettingsTableViewCell(style: .default, reuseIdentifier: nil)
             cell.textLabel?.text = NSLocalizedString("Advanced Options", comment: "")
@@ -115,7 +125,7 @@ final class CompatibilityPreferencesViewController: SettingsTableViewController 
             navigationController?.pushViewController(AdvancedOptionsPreferencesViewController(), animated: true)
         case .userAgentOverrides:
             navigationController?.pushViewController(UserAgentOverridesPreferencesViewController(), animated: true)
-        case .useAndroidUserAgent:
+        case .useAndroidUserAgent, .googleDocsCompatibility:
             break
         }
     }
@@ -139,9 +149,15 @@ final class CompatibilityPreferencesViewController: SettingsTableViewController 
     
     private func refreshDisplayedState() {
         androidUserAgentSwitch.isOn = Prefs.CompatibilitySettings.useAndroidUserAgent
+        googleDocsSwitch.isOn = Prefs.CompatibilitySettings.useGoogleDocsDesktopCompatibility
     }
     
+    @objc private func applyGoogleDocsPreference() {
+        Prefs.CompatibilitySettings.useGoogleDocsDesktopCompatibility = googleDocsSwitch.isOn
+    }
+
     private func configureSwitch() {
+        googleDocsSwitch.addTarget(self, action: #selector(applyGoogleDocsPreference), for: .valueChanged)
         androidUserAgentSwitch.addTarget(self, action: #selector(applyAndroidUserAgentPreference), for: .valueChanged)
     }
     

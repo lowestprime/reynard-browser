@@ -10,16 +10,13 @@ import UIKit
 final class PageZoomActionBar: UIView {
     private enum UX {
         static var controlsHeight: CGFloat {
-            if #available(iOS 26.0, *) { return 48 }
-            return 38
+            return 76
         }
         static var controlsWidth: CGFloat {
-            if #available(iOS 26.0, *) { return 222 }
-            return 184
+            return 272
         }
         static var controlButtonWidth: CGFloat {
-            if #available(iOS 26.0, *) { return (controlsWidth - separatorWidth * 2) / 3 }
-            return 55
+            return (controlsWidth - separatorWidth * 2) / 3
         }
         static let separatorWidth: CGFloat = 1
         static var controlsCornerRadius: CGFloat { return controlsHeight / 2 }
@@ -42,6 +39,7 @@ final class PageZoomActionBar: UIView {
     var onZoomOut: (() -> Void)?
     var onZoomIn: (() -> Void)?
     var onReset: (() -> Void)?
+    var onZoomLevelChange: ((Int) -> Void)?
     
     private(set) var zoomLevel = Prefs.BrowsingSettings.defaultPageZoomLevel
     
@@ -94,6 +92,25 @@ final class PageZoomActionBar: UIView {
         return button
     }()
     
+    private lazy var zoomSlider: UISlider = {
+        let slider = UISlider()
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.minimumValue = 0
+        slider.maximumValue = Float(PageZoomLevels.all.count - 1)
+        slider.isContinuous = true
+        slider.accessibilityLabel = "Page Zoom"
+        slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+        return slider
+    }()
+
+    @objc private func sliderChanged() {
+        let index = min(max(Int(zoomSlider.value.rounded()), 0), PageZoomLevels.all.count - 1)
+        let level = PageZoomLevels.all[index]
+        guard level != zoomLevel else { return }
+        setZoomLevel(level)
+        onZoomLevelChange?(level)
+    }
+
     private let leadingSeparator = PageZoomActionBar.makeSeparator()
     private let trailingSeparator = PageZoomActionBar.makeSeparator()
     
@@ -139,6 +156,8 @@ final class PageZoomActionBar: UIView {
     func setZoomLevel(_ level: Int) {
         zoomLevel = PageZoomActionBar.zoomLevels.contains(level) ? level : Prefs.BrowsingSettings.defaultPageZoomLevel
         resetButton.setTitle(PageZoomLevels.displayText(for: zoomLevel), for: .normal)
+        zoomSlider.value = Float(PageZoomLevels.all.firstIndex(of: zoomLevel) ?? 0)
+        zoomSlider.accessibilityValue = PageZoomLevels.displayText(for: zoomLevel)
         zoomOutButton.isEnabled = zoomLevel > PageZoomActionBar.zoomLevels.first!
         zoomInButton.isEnabled = zoomLevel < PageZoomActionBar.zoomLevels.last!
         zoomOutButton.alpha = zoomOutButton.isEnabled ? 1 : UX.disabledAlpha
@@ -219,7 +238,7 @@ final class PageZoomActionBar: UIView {
         addSubview(backgroundView)
         addSubview(controlsShadowView)
         controlsShadowView.addSubview(controlsBackground)
-        [zoomOutButton, leadingSeparator, resetButton, trailingSeparator, zoomInButton].forEach {
+        [zoomOutButton, leadingSeparator, resetButton, trailingSeparator, zoomInButton, zoomSlider].forEach {
             controlsBackground.contentView.addSubview($0)
         }
     }
@@ -243,28 +262,32 @@ final class PageZoomActionBar: UIView {
             
             zoomOutButton.leadingAnchor.constraint(equalTo: controlsBackground.contentView.leadingAnchor),
             zoomOutButton.topAnchor.constraint(equalTo: controlsBackground.contentView.topAnchor),
-            zoomOutButton.bottomAnchor.constraint(equalTo: controlsBackground.contentView.bottomAnchor),
+            zoomOutButton.heightAnchor.constraint(equalToConstant: 42),
             zoomOutButton.widthAnchor.constraint(equalToConstant: UX.controlButtonWidth),
             
             leadingSeparator.leadingAnchor.constraint(equalTo: zoomOutButton.trailingAnchor),
-            leadingSeparator.centerYAnchor.constraint(equalTo: controlsBackground.contentView.centerYAnchor),
+            leadingSeparator.centerYAnchor.constraint(equalTo: resetButton.centerYAnchor),
             leadingSeparator.widthAnchor.constraint(equalToConstant: UX.separatorWidth),
-            leadingSeparator.heightAnchor.constraint(equalTo: controlsBackground.contentView.heightAnchor, multiplier: 0.42),
+            leadingSeparator.heightAnchor.constraint(equalToConstant: 18),
             
             resetButton.leadingAnchor.constraint(equalTo: leadingSeparator.trailingAnchor),
             resetButton.topAnchor.constraint(equalTo: controlsBackground.contentView.topAnchor),
-            resetButton.bottomAnchor.constraint(equalTo: controlsBackground.contentView.bottomAnchor),
+            resetButton.heightAnchor.constraint(equalToConstant: 42),
             
             trailingSeparator.leadingAnchor.constraint(equalTo: resetButton.trailingAnchor),
-            trailingSeparator.centerYAnchor.constraint(equalTo: controlsBackground.contentView.centerYAnchor),
+            trailingSeparator.centerYAnchor.constraint(equalTo: resetButton.centerYAnchor),
             trailingSeparator.widthAnchor.constraint(equalToConstant: UX.separatorWidth),
-            trailingSeparator.heightAnchor.constraint(equalTo: controlsBackground.contentView.heightAnchor, multiplier: 0.42),
+            trailingSeparator.heightAnchor.constraint(equalToConstant: 18),
             
             zoomInButton.leadingAnchor.constraint(equalTo: trailingSeparator.trailingAnchor),
             zoomInButton.trailingAnchor.constraint(equalTo: controlsBackground.contentView.trailingAnchor),
             zoomInButton.topAnchor.constraint(equalTo: controlsBackground.contentView.topAnchor),
-            zoomInButton.bottomAnchor.constraint(equalTo: controlsBackground.contentView.bottomAnchor),
+            zoomInButton.heightAnchor.constraint(equalToConstant: 42),
             zoomInButton.widthAnchor.constraint(equalToConstant: UX.controlButtonWidth),
+            zoomSlider.leadingAnchor.constraint(equalTo: controlsBackground.contentView.leadingAnchor, constant: 22),
+            zoomSlider.trailingAnchor.constraint(equalTo: controlsBackground.contentView.trailingAnchor, constant: -22),
+            zoomSlider.topAnchor.constraint(equalTo: resetButton.bottomAnchor),
+            zoomSlider.bottomAnchor.constraint(equalTo: controlsBackground.contentView.bottomAnchor, constant: -8),
             
         ])
     }
@@ -274,7 +297,7 @@ final class PageZoomActionBar: UIView {
         button.translatesAutoresizingMaskIntoConstraints = false
         let configuration = UIImage.SymbolConfiguration(pointSize: UX.controlSymbolPointSize, weight: .regular)
         button.setImage(UIImage(named: named, in: .main, with: configuration), for: .normal)
-        button.tintColor = .label
+        BrowserAppearance.applyAccent(to: button)
         button.addTarget(self, action: action, for: .touchUpInside)
         return button
     }

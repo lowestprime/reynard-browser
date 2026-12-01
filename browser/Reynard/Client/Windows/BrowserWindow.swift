@@ -20,9 +20,10 @@ final class BrowserWindow {
         rootViewController.sessionManager.setApplicationForeground(windowScene.activationState != .background)
         
         let window = InteractionTrackingWindow(windowScene: windowScene)
-        window.overrideUserInterfaceStyle = AppAppearanceController.userInterfaceStyle(for: Prefs.AppearanceSettings.appAppearance)
+        BrowserAppearance.apply(to: window)
         window.rootViewController = rootViewController
         window.makeKeyAndVisible()
+        BrowserAppearance.refreshNativeSurfaces(in: window)
         self.window = window
         
         window.onUserInteraction = { [weak self] in

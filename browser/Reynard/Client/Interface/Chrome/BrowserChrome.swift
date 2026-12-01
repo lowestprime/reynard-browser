@@ -78,6 +78,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
     var onPageZoomOut: (() -> Void)?
     var onPageZoomIn: (() -> Void)?
     var onPageZoomReset: (() -> Void)?
+    var onPageZoomLevelChange: ((Int) -> Void)?
     var onFindInPage: ((_ query: String?, _ backwards: Bool) async -> (current: Int, total: Int)?)?
     var onClearFindInPage: (() -> Void)?
     var onFindInPageVisibilityChanged: ((Bool) -> Void)?
@@ -621,6 +622,7 @@ final class BrowserChrome: UIView, UIGestureRecognizerDelegate {
         actionBar.onPageZoomOut = { [weak self] in self?.onPageZoomOut?() }
         actionBar.onPageZoomIn = { [weak self] in self?.onPageZoomIn?() }
         actionBar.onPageZoomReset = { [weak self] in self?.onPageZoomReset?() }
+        actionBar.onPageZoomLevelChange = { [weak self] level in self?.onPageZoomLevelChange?(level) }
         actionBar.onFindInPage = { [weak self] query, backwards in
             return await self?.onFindInPage?(query, backwards)
         }

@@ -26,7 +26,8 @@ final class WebsiteModeSettingManager {
     }
     
     func setting(for url: String, tabID: UUID?) -> WebsiteModeSetting {
-        let prefersDesktopMode = websiteMode.prefersDesktopMode(for: url, tabID: tabID)
+        let prefersDesktopMode = userAgentPolicy.usesGoogleDocsDesktopCompatibility(for: url)
+            || websiteMode.prefersDesktopMode(for: url, tabID: tabID)
         let userAgent = userAgentPolicy.configuration(
             for: url,
             prefersDesktopMode: prefersDesktopMode
@@ -45,6 +46,7 @@ final class WebsiteModeSettingManager {
     }
     
     func isDesktopMode(for url: String, tabID: UUID) -> Bool? {
+        if userAgentPolicy.usesGoogleDocsDesktopCompatibility(for: url) { return true }
         return websiteMode.isDesktopMode(for: url, tabID: tabID)
     }
     

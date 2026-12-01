@@ -30,6 +30,19 @@ final class BrowserPreferences {
     }
     
     func registerDefaults() {
+        // Migrate the June fork's global zoom before registering the newer key.
+        // Read persisted values so a registered default cannot hide an upgrade.
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let saved = UserDefaults.standard.persistentDomain(forName: bundleID) ?? [:]
+            let newZoomKey = key("BrowsingSettings", "defaultPageZoomLevel")
+            let previousZoomKey = key("AppearanceSettings", "defaultPageZoomLevel")
+            if saved[newZoomKey] == nil,
+               let previousLevel = saved[previousZoomKey] as? Int,
+               PageZoomLevels.all.contains(previousLevel) {
+                UserDefaults.standard.set(previousLevel, forKey: newZoomKey)
+            }
+        }
+
         let donationRecommendationShowTimeKey = key("HomepageSettings", "donationRecommendationShowTime")
         if UserDefaults.standard.object(forKey: donationRecommendationShowTimeKey) == nil {
             let delay = TimeInterval.random(in: (3 * 86_400)...(5 * 86_400))
@@ -55,6 +68,7 @@ final class BrowserPreferences {
             // Compatibility
             key("CompatibilitySettings", "androidUserAgentDomains"): [],
             key("CompatibilitySettings", "useAndroidUserAgent"): true,
+            key("CompatibilitySettings", "useGoogleDocsDesktopCompatibility"): true,
             key("CompatibilitySettings", "customUserAgent"): "",
             key("CompatibilitySettings", "customPlatform"): "",
             key("CompatibilitySettings", "customAppVersion"): "",
@@ -97,6 +111,8 @@ final class BrowserPreferences {
             
             // Appearance
             key("AppearanceSettings", "appAppearance"): AppAppearance.system.rawValue,
+            key("AppearanceSettings", "accentColor"): BrowserAccentColor.highContrast.rawValue,
+            key("AppearanceSettings", "customAccentHex"): BrowserAccentColor.defaultCustomHex,
             key("AppearanceSettings", "addressBarPosition"): BrowserChromePosition.bottom.rawValue,
             key("AppearanceSettings", "showsFullWebsiteAddress"): false,
             key("AppearanceSettings", "showsLandscapeTabBar"): true,
@@ -380,7 +396,7 @@ final class BrowserPreferences {
                     return colorScheme
                 }
                 switch AppearanceSettings.appAppearance {
-                case .dark:
+                case .dark, .oledBlack:
                     return .dark
                 case .light:
                     return .light
@@ -902,6 +918,14 @@ final class BrowserPreferences {
     
     // MARK: - Compatibility
     struct CompatibilitySettings {
+        static var useGoogleDocsDesktopCompatibility: Bool {
+            get { prefs.bool(forSetting: "CompatibilitySettings", key: "useGoogleDocsDesktopCompatibility") }
+            set {
+                prefs.set(newValue, forSetting: "CompatibilitySettings", key: "useGoogleDocsDesktopCompatibility")
+                NotificationCenter.default.post(name: .googleDocsCompatibilityDidChange, object: nil)
+            }
+        }
+
         static var androidUserAgentDomains: [String] {
             get {
                 guard let data = prefs.data(forSetting: "CompatibilitySettings", key: "androidUserAgentDomains"),
@@ -994,6 +1018,40 @@ final class BrowserPreferences {
     
     // MARK: - Appearance
     struct AppearanceSettings {
+        static var accentColor: BrowserAccentColor {
+            get {
+                let rawValue = prefs.string(forSetting: "AppearanceSettings", key: "accentColor")
+                ?? BrowserAccentColor.highContrast.rawValue
+                return BrowserAccentColor(rawValue: rawValue) ?? .highContrast
+            }
+            set {
+                prefs.set(newValue.rawValue, forSetting: "AppearanceSettings", key: "accentColor")
+                AppAppearanceController.apply(appAppearance)
+            }
+        }
+
+        static var customAccentHex: String {
+            get {
+                let rawValue = prefs.string(forSetting: "AppearanceSettings", key: "customAccentHex")
+                ?? BrowserAccentColor.defaultCustomHex
+                return BrowserAccentColor.normalizedCustomHex(rawValue) ?? BrowserAccentColor.defaultCustomHex
+            }
+            set {
+                guard let normalizedHex = BrowserAccentColor.normalizedCustomHex(newValue) else {
+                    return
+                }
+
+                prefs.set(normalizedHex, forSetting: "AppearanceSettings", key: "customAccentHex")
+                AppAppearanceController.apply(appAppearance)
+            }
+        }
+
+        static var customAccentColor: UIColor {
+            UIColor(hexString: customAccentHex)
+            ?? UIColor(hexString: BrowserAccentColor.defaultCustomHex)
+            ?? .systemBlue
+        }
+
         static var appAppearance: AppAppearance {
             get {
                 let rawValue = prefs.string(forSetting: "AppearanceSettings", key: "appAppearance") ?? AppAppearance.system.rawValue
@@ -1001,6 +1059,7 @@ final class BrowserPreferences {
             }
             set {
                 prefs.set(newValue.rawValue, forSetting: "AppearanceSettings", key: "appAppearance")
+                AppAppearanceController.apply(newValue)
             }
         }
         

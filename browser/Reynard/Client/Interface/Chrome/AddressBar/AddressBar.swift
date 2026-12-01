@@ -164,7 +164,7 @@ final class AddressBar: UIView {
         let view = UIView()
         view.translatesAutoresizingMaskIntoConstraints = false
         view.backgroundColor = UIColor { traitCollection in
-            traitCollection.userInterfaceStyle == .dark ? .tertiarySystemBackground : .systemBackground
+            traitCollection.userInterfaceStyle == .dark ? BrowserAppearance.secondarySurfaceColor : BrowserAppearance.backgroundColor
         }
         view.layer.cornerCurve = .continuous
         view.layer.cornerRadius = UX.addressBarBackgroundCornerRadius
@@ -202,7 +202,7 @@ final class AddressBar: UIView {
             button.isPointerInteractionEnabled = true
         }
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.tintColor = .label
+        BrowserAppearance.applyAccent(to: button)
         button.isHidden = true
         button.isUserInteractionEnabled = false
         return button
@@ -927,7 +927,7 @@ final class AddressBar: UIView {
             return
         }
         
-        leadingButton.tintColor = .label
+        BrowserAppearance.applyAccent(to: leadingButton)
         leadingButton.setImage(UIImage(named: isReaderActive ? "reynard.text.page" : "reynard.list.bullet.below.rectangle"), for: .normal)
         leadingButton.setMenuPreservingPresentation(isReaderActive ? nil : addonsMenu)
         leadingButton.isUserInteractionEnabled = isReaderActive || addonsMenu != nil

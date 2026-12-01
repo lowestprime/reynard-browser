@@ -139,6 +139,7 @@ extension BrowserViewController: TabManagerDelegate {
             
         case .location:
             if isSelectedTab {
+                contentView.refreshGoogleDocsCompatibility(for: tab)
                 contentView.keyCommandDelegate = self
                 browserChrome.addressBar.clearKeyCommandHint()
                 contentView.resetScrollTracking()

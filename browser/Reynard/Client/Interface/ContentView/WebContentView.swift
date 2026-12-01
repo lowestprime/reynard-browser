@@ -257,6 +257,10 @@ final class WebContentView: UIView, UIScrollViewDelegate {
         webView.session = session
     }
     
+    func addWebViewGestureRecognizer(_ recognizer: UIGestureRecognizer) {
+        webView.addGestureRecognizer(recognizer)
+    }
+
     func addWebViewInteraction(_ interaction: UIInteraction) {
         webView.addInteraction(interaction)
     }

@@ -34,7 +34,7 @@ final class ToolbarButton: UIButton {
         let view = UIImageView()
         view.translatesAutoresizingMaskIntoConstraints = false
         view.contentMode = .scaleAspectFit
-        view.tintColor = .label
+        BrowserAppearance.applyAccent(to: view)
         view.clipsToBounds = false
         view.isHidden = true
         return view
@@ -141,7 +141,7 @@ final class ToolbarButton: UIButton {
     
     private func configureAppearance() {
         translatesAutoresizingMaskIntoConstraints = false
-        tintColor = .label
+        BrowserAppearance.applyAccent(to: self)
         layer.cornerRadius = UX.toolbarButtonCornerRadius
         layer.cornerCurve = .continuous
     }

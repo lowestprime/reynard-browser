@@ -520,7 +520,7 @@ final class FindInPageActionBar: UIView, UITextFieldDelegate {
             weight: .regular
         )
         button.setImage(UIImage(named: imageName, in: .main, with: configuration), for: .normal)
-        button.tintColor = .label
+        BrowserAppearance.applyAccent(to: button)
         button.addTarget(self, action: action, for: .touchUpInside)
         return button
     }

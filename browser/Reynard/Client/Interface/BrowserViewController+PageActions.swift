@@ -98,6 +98,7 @@ extension BrowserViewController {
         
         browserChrome.setPageZoomLevel(level)
         sessionManager.setPageZoom(level, of: selectedTab.session, for: url, tabID: selectedTab.id)
+        contentView.refreshGoogleDocsCompatibility(for: selectedTab)
     }
     
     // MARK: - Error Page

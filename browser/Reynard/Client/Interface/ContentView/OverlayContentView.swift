@@ -44,7 +44,7 @@ final class OverlayContentView: UIView {
     // MARK: - Configuration
     
     private func configureAppearance() {
-        backgroundColor = .systemBackground
+        backgroundColor = BrowserAppearance.backgroundColor
     }
     
     private func configureHierarchy() {

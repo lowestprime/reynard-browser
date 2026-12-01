@@ -10,13 +10,15 @@ import UIKit
 enum ActionBarStyle {
     case compact
     case standard
+    case pageZoom
     
     var height: CGFloat {
+        if self == .pageZoom { return 96 }
         if #available(iOS 26.0, *) { return 68 }
         switch self {
         case .compact:
             return 41
-        case .standard:
+        case .standard, .pageZoom:
             return 62
         }
     }
@@ -40,6 +42,7 @@ final class ActionBar: UIView {
         case keyboardDismissal
         
         var style: ActionBarStyle {
+            if self == .pageZoom { return .pageZoom }
             return self == .keyboardDismissal ? .compact : .standard
         }
     }
@@ -64,6 +67,11 @@ final class ActionBar: UIView {
         set { pageZoomActionBar.onZoomIn = newValue }
     }
     
+    var onPageZoomLevelChange: ((Int) -> Void)? {
+        get { return pageZoomActionBar.onZoomLevelChange }
+        set { pageZoomActionBar.onZoomLevelChange = newValue }
+    }
+
     var onPageZoomReset: (() -> Void)? {
         get { return pageZoomActionBar.onReset }
         set { pageZoomActionBar.onReset = newValue }

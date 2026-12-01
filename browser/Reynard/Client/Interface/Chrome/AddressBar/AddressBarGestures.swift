@@ -272,7 +272,7 @@ final class AddressBarGestures: NSObject {
         
         let trailingButton = AddressBarButton(type: .system)
         trailingButton.translatesAutoresizingMaskIntoConstraints = false
-        trailingButton.tintColor = .label
+        BrowserAppearance.applyAccent(to: trailingButton)
         trailingButton.isUserInteractionEnabled = false
         trailingButton.setImage(UIImage(named: tab.state.loadingState.isLoading ? "reynard.xmark" : "reynard.arrow.clockwise"), for: .normal)
         trailingButton.isHidden = !tab.state.loadingState.isLoading && tab.url == nil

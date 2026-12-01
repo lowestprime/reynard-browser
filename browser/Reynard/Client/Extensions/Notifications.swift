@@ -8,6 +8,7 @@
 import Foundation
 
 extension Notification.Name {
+    static let googleDocsCompatibilityDidChange = Notification.Name("Compatibility.GoogleDocsDidChange")
     static let addressBarPositionDidChange = Notification.Name("Chrome.AddressBarPositionDidChange")
     static let landscapeTabBarDidChange = Notification.Name("Chrome.LandscapeTabBarDidChange")
     static let showFullWebsiteAddressDidChange = Notification.Name("Chrome.ShowFullWebsiteAddressDidChange")

@@ -1,0 +1,154 @@
+name: Build Custom Reynard IPA
+
+on:
+  push:
+    branches: ['fork/0.23.3-custom-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-reynard-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build standard unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: custom-standard-gecko161
+    steps:
+      - name: Check out exact source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Record source and toolchain
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          cat engine/release.txt
+
+      - name: Parse Swift sources
+        run: |
+          set -euo pipefail
+          find browser/Reynard browser/GeckoView -name '*.swift' -print0 | xargs -0 xcrun swiftc -frontend -parse
+
+      - name: Install current upstream dependencies
+        run: |
+          brew install python@3.12 lld cbindgen llvm ldid
+          echo "$(brew --prefix python@3.12)/libexec/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+
+      - name: Initialize pinned dependencies
+        run: |
+          git submodule sync --recursive
+          git submodule update --init --recursive support/idevice
+          git submodule update --init --depth 1 engine/firefox
+          ./tools/development/update-gecko.sh
+
+      - name: Apply current upstream and custom Gecko patches
+        run: ./tools/development/apply-patches.sh < /dev/null
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Record Rust cache identity
+        id: rust_toolchain
+        run: echo "hash=$(rustc -Vv | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Gecko dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.mozbuild
+          key: custom-gecko-deps-${{ steps.rust_toolchain.outputs.hash }}-${{ hashFiles('engine/release.txt') }}
+          restore-keys: |
+            custom-gecko-deps-${{ steps.rust_toolchain.outputs.hash }}-
+
+      - name: Restore idevice library
+        uses: actions/cache@v4
+        with:
+          path: |
+            support/idevice/target
+            browser/Reynard/JIT/RPPairing/libidevice_ffi.a
+          key: custom-idevice-${{ steps.rust_toolchain.outputs.hash }}-${{ hashFiles('support/idevice/Cargo.lock', 'support/idevice/Cargo.toml', 'tools/development/build-idevice.sh') }}
+
+      - name: Set up compiler cache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      # Follow the verified 0.23.3 pipeline for Firefox 161. June's ld64/WASI
+      # workarounds targeted Firefox 152 and are intentionally not replayed.
+      - name: Build Gecko
+        env:
+          CC: clang
+          CXX: clang++
+          LD: ld64.lld
+          MOZ_NOSPAM: '1'
+        run: ./tools/development/build-gecko.sh --use-sccache --auto-clobber
+
+      - name: Build idevice support
+        run: ./tools/development/build-idevice.sh
+
+      - name: Save Gecko checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: gecko-dist-${{ github.sha }}
+          path: |
+            engine/firefox/obj-aarch64-apple-ios/dist
+            engine/firefox/toolkit/mozapps/extensions/default-theme
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Build app without signing credentials
+        run: ./tools/release/build-app.sh --no-signing
+
+      - name: Create standard IPA
+        run: ./tools/release/create-ipa.sh
+
+      - name: Validate package identity and required extensions
+        run: |
+          set -euo pipefail
+          python3 tools/release/verify-custom-ipa.py dist/Reynard.ipa
+          shasum -a 256 dist/Reynard.ipa > dist/Reynard.ipa.sha256
+          git rev-parse HEAD > dist/SOURCE_COMMIT.txt
+
+      - name: Upload installable unsigned package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-custom-${{ github.sha }}
+          path: |
+            dist/Reynard.ipa
+            dist/Reynard.ipa.sha256
+            dist/SOURCE_COMMIT.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-custom-build-diagnostics
+          path: |
+            engine/release.txt
+            engine/firefox/.mozconfig
+            engine/firefox/obj-aarch64-apple-ios/.mozbuild/logs
+            engine/firefox/obj-aarch64-apple-ios/config.log
+          if-no-files-found: ignore
+          retention-days: 7

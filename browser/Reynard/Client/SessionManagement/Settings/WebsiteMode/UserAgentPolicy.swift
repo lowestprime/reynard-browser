@@ -20,9 +20,19 @@ struct UserAgentConfiguration {
 }
 
 struct UserAgentPolicy {
+    func usesGoogleDocsDesktopCompatibility(for url: String) -> Bool {
+        guard Prefs.CompatibilitySettings.useGoogleDocsDesktopCompatibility,
+              let parsed = URL(string: url), parsed.scheme?.lowercased() == "https",
+              let host = parsed.host?.lowercased() else { return false }
+        return host == "docs.google.com" || host.hasSuffix(".docs.google.com")
+    }
+
     // MARK: - Policy Resolution
     
     func configuration(for url: String, prefersDesktopMode: Bool) -> UserAgentConfiguration {
+        if usesGoogleDocsDesktopCompatibility(for: url) {
+            return defaultConfiguration(prefersDesktopMode: true)
+        }
         let host = DomainMatcher.host(from: url)
         let geckoMajorVersion = GeckoRuntime.version.split(whereSeparator: { !$0.isNumber }).first.map(String.init) ?? "0"
         let chromeMajorVersion = (Int(geckoMajorVersion) ?? 0) + 4

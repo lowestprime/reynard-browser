@@ -580,6 +580,12 @@ final class BrowserViewController: UIViewController {
         browserChrome.onPageZoomIn = { [weak self] in
             self?.setSelectedPageZoomToNextLevel()
         }
+        browserChrome.onPageZoomLevelChange = { [weak self] level in
+            self?.setSelectedPageZoomLevel(level)
+        }
+        contentView.onGoogleDocsPageZoomChange = { [weak self] level in
+            self?.setSelectedPageZoomLevel(level)
+        }
         browserChrome.onPageZoomReset = { [weak self] in
             self?.setSelectedPageZoomLevel(Prefs.BrowsingSettings.defaultPageZoomLevel)
         }
@@ -1037,6 +1043,7 @@ final class BrowserViewController: UIViewController {
         let keyboardFrame = view.convert(frameValue.cgRectValue, from: screen.coordinateSpace)
         let keyboardOverlap = max(0, view.bounds.maxY - keyboardFrame.minY)
         let keyboardInset = max(0, keyboardOverlap - view.safeAreaInsets.bottom)
+        contentView.setGoogleDocsKeyboardVisible(keyboardInset > 0 && !isHardwareKeyboardMode)
         
         let spansWindow = view.bounds.width > 0
         && keyboardFrame.width >= view.bounds.width * UX.floatingKeyboardWidthRatio
@@ -1087,6 +1094,7 @@ final class BrowserViewController: UIViewController {
     }
     
     @objc private func keyboardWillHide(_ notification: Notification) {
+        contentView.setGoogleDocsKeyboardVisible(false)
         toolbarController.unlock(for: .inputRelocation)
         
         if browserChrome.isShowingKeyboardDismissal {

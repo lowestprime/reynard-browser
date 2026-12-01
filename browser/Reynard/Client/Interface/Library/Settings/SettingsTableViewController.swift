@@ -15,8 +15,14 @@ class SettingsTableViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         configureTableView()
+        tableView.backgroundColor = BrowserAppearance.groupedBackgroundColor
     }
     
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        BrowserAppearance.refreshNativeSurfaces(in: view)
+    }
+
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         return sectionText(for: section).headerTitle
     }

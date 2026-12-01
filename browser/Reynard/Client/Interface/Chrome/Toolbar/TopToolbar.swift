@@ -47,6 +47,7 @@ final class TopToolbar: UIView {
             effect = UIBlurEffect(style: .systemChromeMaterial)
         }
         let view = UIVisualEffectView(effect: effect)
+        view.contentView.backgroundColor = BrowserAppearance.chromeOverlayColor
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()

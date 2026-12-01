@@ -27,6 +27,12 @@ final class AppAppearancePickerCell: UITableViewCell {
         title: NSLocalizedString("Night", comment: "Dark appearance option")
     )
     
+    private let oledAppearanceOption = AppAppearanceOptionControl(
+        appearance: .oledBlack,
+        symbolName: "reynard.moon.fill",
+        title: "OLED"
+    )
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         configureCell()
@@ -43,6 +49,7 @@ final class AppAppearancePickerCell: UITableViewCell {
         systemAppearanceOption.displaySelection(selected: selectedAppearance == .system)
         lightAppearanceOption.displaySelection(selected: selectedAppearance == .light)
         darkAppearanceOption.displaySelection(selected: selectedAppearance == .dark)
+        oledAppearanceOption.displaySelection(selected: selectedAppearance == .oledBlack)
     }
     
     private func configureCell() {
@@ -56,6 +63,7 @@ final class AppAppearancePickerCell: UITableViewCell {
             systemAppearanceOption,
             lightAppearanceOption,
             darkAppearanceOption,
+            oledAppearanceOption,
         ])
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.axis = .horizontal
@@ -74,6 +82,7 @@ final class AppAppearancePickerCell: UITableViewCell {
         systemAppearanceOption.addTarget(self, action: #selector(selectSystemAppearance), for: .touchUpInside)
         lightAppearanceOption.addTarget(self, action: #selector(selectLightAppearance), for: .touchUpInside)
         darkAppearanceOption.addTarget(self, action: #selector(selectDarkAppearance), for: .touchUpInside)
+        oledAppearanceOption.addTarget(self, action: #selector(selectOLEDAppearance), for: .touchUpInside)
     }
     
     @objc private func selectSystemAppearance() {
@@ -91,6 +100,11 @@ final class AppAppearancePickerCell: UITableViewCell {
         selectAppearance(.dark)
     }
     
+    @objc private func selectOLEDAppearance() {
+        oledAppearanceOption.animateTap()
+        selectAppearance(.oledBlack)
+    }
+
     private func selectAppearance(_ appearance: AppAppearance) {
         guard selectedAppearance != appearance else { return }
         display(selectedAppearance: appearance)
