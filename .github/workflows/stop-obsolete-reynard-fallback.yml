@@ -1,0 +1,32 @@
+name: Stop Obsolete Reynard Fallback Build
+
+on:
+  push:
+    branches: ['maintenance/stop-reynard-fallback-2026-12-01']
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Verify completed delivery and cancel only its obsolete fallback
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lowestprime/reynard-browser
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46584811009" |
+            jq -e '.head_sha == "d95fef14cb641eb4418a0d9c298d135a819423ae" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46549006404" |
+            jq -e '.head_sha == "3cf95e6f1b3c8fb226d9405487d76435a09c03c9"'
+          prior="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46549006404" --jq .status)"
+          printf 'Obsolete fallback status before request: %s\n' "$prior"
+          if [ "$prior" != completed ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/46549006404/cancel"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46549006404" |
+            jq '{id, head_sha, status, conclusion}'
