@@ -2,7 +2,9 @@
 """Stage the pinned official Reynard 0.23.3 engine after genuine header export.
 
 Uses only Python's standard library. Replaces obj-aarch64-apple-ios/dist/bin,
-leaving dist/include and the patched Firefox source tree untouched. The two
+leaving dist/include and the patched Firefox source tree untouched. The SDK
+Swift concurrency compatibility runtime is verified but excluded from Gecko
+link inputs; unchanged Xcode CopySwiftLibs embeds it later. The two
 Google Docs modules must already contain the exact reviewed custom patches.
 This helper does not generate headers, sign an app or prove device behavior.
 """
@@ -26,6 +28,7 @@ MAP_SHA256 = "055c73c3577c9c79ac3ed2c72a550d75dbffdbc51f72222f95175b2ab7afd20f"
 APP_FRAMEWORKS = "Payload/Reynard.app/Frameworks/"
 ENGINE_RESOURCES = APP_FRAMEWORKS + "GeckoView.framework/Frameworks/"
 THEME_LINE = b"resource default-theme file:default-theme/\n"
+SDK_EMBEDDED_FILES = {"libswift_Concurrency.dylib"}
 EXPECTED_JS = {
     "actors/GeckoViewContentChild.sys.mjs": {
         "source": "mobile/shared/actors/GeckoViewContentChild.sys.mjs",
@@ -116,6 +119,7 @@ def main():
     backup = None
     installed = False
     records = []
+    deferred = []
     try:
         with zipfile.ZipFile(reference) as archive:
             members = archive.namelist()
@@ -137,6 +141,15 @@ def main():
                 original_hash = hashlib.sha256(source_bytes).hexdigest()
                 require(len(source_bytes) == entry["bytes"] and original_hash == entry["sha256"],
                         "Original mapped resource hash/size mismatch: " + relative)
+                if relative in SDK_EMBEDDED_FILES:
+                    require(relative in NATIVE_FILES and source_bytes[:4] == bytes.fromhex("cffaedfe")
+                            and stat.S_IMODE(mode) == 0o755, "Unexpected SDK runtime metadata")
+                    deferred.append({"dist_relative": relative, "archive_path": original,
+                                     "reference_sha256": original_hash, "reference_bytes": len(source_bytes),
+                                     "mode": oct(stat.S_IMODE(mode)),
+                                     "reason": "Xcode CopySwiftLibs supplies this SDK compatibility runtime after linking; placing it in Gecko dist/bin shadows current SDK link inputs.",
+                                     "final_requirement": "Final IPA must still pass the unchanged strict 18-payload native-equivalence audit, including this library."})
+                    continue
                 data, change = source_bytes, "unchanged"
                 if relative in replacements:
                     data, change = replacements[relative], "reviewed Google Docs module"
@@ -168,7 +181,12 @@ def main():
                                 "change": change})
         # Path iteration includes hidden files; no wildcard expansion is used.
         staged_files = {str(path.relative_to(stage)) for path in stage.rglob("*") if path.is_file()}
-        require(staged_files == set(relative_names), "Staged file inventory differs from the reference map")
+        require(staged_files == set(relative_names) - SDK_EMBEDDED_FILES,
+                "Staged inventory must equal the reference map minus the one Xcode-embedded SDK runtime")
+        require({record["dist_relative"] for record in deferred} == SDK_EMBEDDED_FILES,
+                "SDK runtime reference metadata was not verified")
+        require(not (stage / "libswift_Concurrency.dylib").exists(),
+                "SDK compatibility runtime must not shadow SDK library lookup in Gecko dist/bin")
         require((stage / ".purgecaches").read_bytes() == b"\n", "Original .purgecaches marker not preserved")
         require(not (stage / "GeckoView").exists() and not (stage / "_CodeSignature").exists(),
                 "Old Swift wrapper/signature must not be staged as native engine resources")
@@ -191,7 +209,7 @@ def main():
                 backup = None
             raise
         provenance = {
-            "schema_version": 1,
+            "schema_version": 2,
             "generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
             "helper_sha256": sha256_file(__file__),
             "reference_ipa": {"name": reference.name, "bytes": reference.stat().st_size, "sha256": OFFICIAL_SHA256},
@@ -199,9 +217,12 @@ def main():
             "destination": str(destination),
             "source_modules": {relative: {"source": expected["source"], "sha256": expected["sha256"]}
                                for relative, expected in EXPECTED_JS.items()},
+            "reference_mapped_files": len(entries),
             "staged_files": len(records),
             "staged_bytes": sum(record["staged_bytes"] for record in records),
             "native_payloads": sum(record["native_payload"] for record in records),
+            "xcode_embedded_native_payloads": deferred,
+            "final_native_payloads_required_by_unchanged_auditor": len(NATIVE_FILES),
             "unchanged_files": sum(record["change"] == "unchanged" for record in records),
             "modified_files": [record["dist_relative"] for record in records if record["change"] != "unchanged"],
             "purgecaches_preserved": True,

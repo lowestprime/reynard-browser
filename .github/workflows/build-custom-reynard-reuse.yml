@@ -155,6 +155,34 @@ jobs:
       - name: Build current idevice support
         run: ./tools/development/build-idevice.sh
 
+      - name: Save genuine headers and staged engine for app-only recovery
+        run: |
+          set -euo pipefail
+          # Dereference exported header symlinks while the exact source tree is
+          # present. A tar preserves modes and hidden files during transport.
+          tar -chzf provenance/verified-gecko-checkpoint.tar.gz \
+            engine/firefox/obj-aarch64-apple-ios/dist/include \
+            engine/firefox/obj-aarch64-apple-ios/dist/bin \
+            engine/firefox/toolkit/mozapps/extensions/default-theme \
+            browser/Reynard/JIT/RPPairing/libidevice_ffi.a
+          shasum -a 256 provenance/verified-gecko-checkpoint.tar.gz > provenance/verified-gecko-checkpoint.tar.gz.sha256
+
+      - name: Upload immutable matching header and payload checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-gecko-header-payload-${{ github.sha }}
+          path: |
+            provenance/verified-gecko-checkpoint.tar.gz
+            provenance/verified-gecko-checkpoint.tar.gz.sha256
+            provenance/genuine-header-export.json
+            provenance/staged-engine.json
+            provenance/header-export.mozconfig
+            provenance/*COMMIT.txt
+            provenance/*version.txt
+            provenance/rust-toolchain.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Compile and archive current Swift app and both extensions
         run: ./tools/release/build-app.sh --no-signing
 
@@ -172,7 +200,8 @@ jobs:
           cp provenance/SOURCE_COMMIT.txt provenance/APP_SOURCE_COMMIT.txt dist/
           printf '%s\n' "$OFFICIAL_IPA_SHA256" > dist/OFFICIAL_ENGINE_IPA_SHA256.txt
           tar -czf dist/build-provenance.tar.gz \
-            --exclude=provenance/official --exclude=provenance/official-dist-bin-map.json provenance
+            --exclude=provenance/official --exclude=provenance/official-dist-bin-map.json \
+            --exclude=provenance/verified-gecko-checkpoint.tar.gz provenance
 
       - name: Upload verified custom IPA and provenance
         uses: actions/upload-artifact@v4
