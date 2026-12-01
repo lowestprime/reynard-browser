@@ -43,3 +43,11 @@ The current app successfully compiled and linked in run `46581622611`, and all G
 The checkpoint recovery workflow links with Xcode's normal SDK interface, then verifies the newly embedded runtime's 35 sections, critical CPU/dependency/build identity and internal signature hashes against the pinned original. It also verifies that the main app is still unsigned and the runtime is outside GeckoView's sealed resource subtree. Only then does it restore the byte-exact original compatibility runtime in the completed archive, retain mode0755 and verify its existing valid signature without re-signing it. The previous runtime and every differing byte/load-command range are saved in provenance. The framework resource seal is checked to remain unchanged.
 
 The final IPA must still pass the original complete 18-payload audit. No section/native code change is accepted, no app-source change is introduced, and the compatibility runtime is never returned to the engine link-input directory. This stage preserves the known official runtime while keeping the correct SDK linking sequence.
+
+## Durable full replay and short checkpoint recovery
+
+The full `build-custom-reynard-reuse.yml` workflow now includes the same reviewed post-link runtime restoration and signature verification as the short recovery workflow. It can recreate genuine headers and the staged engine from the immutable Firefox source and hash-pinned official IPA without relying on any retained Actions checkpoint. A push on a new `fork/0.23.3-reuse-*` branch, or an explicit workflow dispatch for this source revision, invokes that full route.
+
+The `archive-custom-reynard-checkpoint.yml` workflow is the shorter route while its pinned checkpoint remains unexpired. It verifies that checkpoint's source, digest, tar checksum, toolchain, six headers and all staged hashes/modes before rebuilding the app. Its seven-day checkpoint retention is not a permanent dependency of the full replay route.
+
+The durable replay-workflow maintenance commit is source-reviewed separately from the executed delivery commit. Both retain identical current app inputs from `a733d7dd08f3e73095ffe1a2b87d299349c3e745`; no duplicate build is triggered merely by the non-matching maintenance branch name.

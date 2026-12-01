@@ -186,6 +186,17 @@ jobs:
       - name: Compile and archive current Swift app and both extensions
         run: ./tools/release/build-app.sh --no-signing
 
+      - name: Restore exact original compatibility runtime after linking
+        run: |
+          set -euo pipefail
+          runtime=dist/Reynard.xcarchive/Products/Applications/Reynard.app/Frameworks/libswift_Concurrency.dylib
+          python3 tools/release/restore-pinned-swift-runtime.py \
+            --reference provenance/official/Reynard.ipa \
+            --runtime "$runtime" \
+            --audit-helper tools/release/audit-native-reuse.py \
+            --output provenance/swift-runtime-restoration.json
+          codesign --verify --verbose "$runtime"
+
       - name: Create standard IPA and verify exact native and resource preservation
         run: |
           set -euo pipefail
@@ -227,6 +238,8 @@ jobs:
             provenance/*.json
             provenance/*.mozconfig
             provenance/native-reuse-audit
+            provenance/libswift_Concurrency.before-restoration.dylib
+            dist/Reynard.ipa
             engine/firefox/obj-aarch64-apple-ios/config.log
             engine/firefox/obj-aarch64-apple-ios/.mozbuild/logs
           include-hidden-files: true
