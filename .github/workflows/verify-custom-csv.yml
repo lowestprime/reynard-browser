@@ -1,0 +1,44 @@
+name: Verify Custom Reynard CSV
+
+on:
+  push:
+    branches: ['fork/0.23.3-verify-2026-12-01']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-csv-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Compile and run exact app-source CSV fixtures
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact app source
+        uses: actions/checkout@v4
+        with:
+          ref: a733d7dd08f3e73095ffe1a2b87d299349c3e745
+          submodules: false
+
+      - name: Set up matching Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Verify source and compiler
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a733d7dd08f3e73095ffe1a2b87d299349c3e745"
+          git rev-parse HEAD
+          xcodebuild -version
+
+      - name: Parse current Swift sources
+        run: |
+          set -euo pipefail
+          find browser/Reynard browser/GeckoView -name '*.swift' -print0 | xargs -0 xcrun swiftc -frontend -parse
+
+      - name: Verify actual streaming legacy CSV reader and timestamps
+        run: python3 tools/development/test-custom-csv.py
