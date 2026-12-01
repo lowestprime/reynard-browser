@@ -62,7 +62,7 @@ nonisolated enum UserDataError: LocalizedError {
         case .unsupportedSafariExtensions:
             return "Safari extension information cannot be used to reinstall Firefox add-ons."
         case .invalidExportSelection:
-            return "Choose bookmarks for HTML, history or add-ons for JSON, or a ZIP for multiple categories."
+            return "Choose bookmarks for HTML, history for CSV, history or add-ons for JSON, or a ZIP for multiple categories."
         }
     }
 }

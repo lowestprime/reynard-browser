@@ -24,7 +24,12 @@ struct SearchResults {
 }
 
 final class SearchViewModel {
+    private enum Timing {
+        static let remoteDebounce: TimeInterval = 0.18
+    }
+
     var resultsDidChange: ((SearchResults) -> Void)?
+    private(set) var allowsRemoteSuggestions = false
     var searchSuggestionProvider: SearchCompletion.Provider {
         return searchCompletion.provider
     }
@@ -34,6 +39,7 @@ final class SearchViewModel {
     private var searchCompletion: SearchCompletion
     private var requestID = 0
     private var completionTask: URLSessionDataTask?
+    private var completionWorkItem: DispatchWorkItem?
     private var results = SearchResults.empty
     
     init(
@@ -48,28 +54,40 @@ final class SearchViewModel {
     
     deinit {
         completionTask?.cancel()
+        completionWorkItem?.cancel()
     }
     
     func clear() {
         requestID += 1
-        completionTask?.cancel()
-        completionTask = nil
+        cancelRemoteCompletions()
+        allowsRemoteSuggestions = false
         results = .empty
         resultsDidChange?(.empty)
     }
     
-    func updateQuery(_ query: String, openTabs: [UserDataSearch.OpenTab]) {
-        guard !query.isEmpty else {
+    func updateQuery(
+        _ query: String,
+        openTabs: [UserDataSearch.OpenTab],
+        allowRemoteSuggestions: Bool
+    ) {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             clear()
             return
         }
         
         requestID += 1
         let activeRequestID = requestID
-        completionTask?.cancel()
+        cancelRemoteCompletions()
+        allowsRemoteSuggestions = allowRemoteSuggestions
         updateSearchCompletionProviderIfNeeded()
-        results.query = query
-        results.topDomainCompletions = topDomainCompletion.completions(for: query, limit: 4)
+        // Publish local domains immediately; never retain a previous query's results.
+        results = SearchResults(
+            query: query,
+            bestMatch: nil,
+            topDomainCompletions: topDomainCompletion.completions(for: query, limit: 4),
+            completions: [],
+            userDataResults: []
+        )
         resultsDidChange?(results)
         
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -90,17 +108,37 @@ final class SearchViewModel {
             }
         }
         
-        completionTask = searchCompletion.fetchCompletions(for: query) { [weak self] completions in
-            DispatchQueue.main.async {
-                guard let self,
-                      activeRequestID == self.requestID else {
-                    return
+        // Local matches remain available when online suggestions are disabled.
+        guard allowRemoteSuggestions else { return }
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self,
+                  activeRequestID == self.requestID,
+                  self.allowsRemoteSuggestions else {
+                return
+            }
+            self.completionWorkItem = nil
+            self.completionTask = self.searchCompletion.fetchCompletions(for: query) { [weak self] completions in
+                DispatchQueue.main.async {
+                    guard let self,
+                          activeRequestID == self.requestID,
+                          self.allowsRemoteSuggestions else {
+                        return
+                    }
+                    self.completionTask = nil
+                    self.results.completions = completions
+                    self.resultsDidChange?(self.results)
                 }
-                
-                self.results.completions = completions
-                self.resultsDidChange?(self.results)
             }
         }
+        completionWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Timing.remoteDebounce, execute: workItem)
+    }
+
+    private func cancelRemoteCompletions() {
+        completionWorkItem?.cancel()
+        completionWorkItem = nil
+        completionTask?.cancel()
+        completionTask = nil
     }
     
     private func updateSearchCompletionProviderIfNeeded() {

@@ -22,7 +22,7 @@ enum UserDataImporter {
         }
         
         let fileExtension = fileURL.pathExtension.lowercased()
-        guard ["html", "json", "zip"].contains(fileExtension) else {
+        guard ["html", "json", "csv", "zip"].contains(fileExtension) else {
             throw UserDataError.unsupportedFile
         }
         
@@ -101,6 +101,9 @@ enum UserDataImporter {
                 case .safariHistory:
                     let result = try await SafariHistoryImporter.importHistory(from: source.url)
                     report.results.append(.history(fileName: source.name, report: result))
+                case .legacyCSVHistory:
+                    let result = try await LegacyHistoryCSV.importHistory(from: source.url)
+                    report.results.append(.history(fileName: source.name, report: result))
                 case .chromeHistory:
                     let result = try await ChromeHistoryImporter.importHistory(from: source.url)
                     report.results.append(.history(fileName: source.name, report: result))
@@ -135,6 +138,7 @@ enum UserDataImporter {
         case bookmarks(BookmarkHTMLDocument)
         case safariHistory
         case chromeHistory
+        case legacyCSVHistory
         case extensions
         case safariExtensions
         
@@ -142,7 +146,7 @@ enum UserDataImporter {
             switch self {
             case .bookmarks:
                 return .bookmarks
-            case .safariHistory, .chromeHistory:
+            case .safariHistory, .chromeHistory, .legacyCSVHistory:
                 return .history
             case .extensions, .safariExtensions:
                 return .extensions
@@ -157,6 +161,7 @@ enum UserDataImporter {
             return .bookmarks(document)
         }
         
+        if url.pathExtension.lowercased() == "csv" { return .legacyCSVHistory }
         let reader = try HistoryJSONReader(fileURL: url)
         switch try reader.firstRootKey(in: ["history", "Browser History", "extensions"]) {
         case "history":
@@ -189,7 +194,7 @@ enum UserDataImporter {
             let fileExtension = (path as NSString).pathExtension
             guard entry.type == .file,
                   !path.split(separator: "/").contains("__MACOSX"),
-                  ["html", "json"].contains(fileExtension.lowercased()) else {
+                  ["html", "json", "csv"].contains(fileExtension.lowercased()) else {
                 continue
             }
             

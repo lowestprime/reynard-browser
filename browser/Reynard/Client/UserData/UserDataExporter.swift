@@ -33,6 +33,8 @@ enum UserDataExporter {
             break
         case "html" where types == [.bookmarks]:
             break
+        case "csv" where types == [.history]:
+            break
         case "json" where types == [.history] || types == [.extensions]:
             break
         default:
@@ -70,7 +72,11 @@ enum UserDataExporter {
             case .bookmarks:
                 count = try await BookmarkExporter.exportBookmarks(to: destination)
             case .history:
-                count = try await SafariHistoryExporter.exportHistory(to: destination)
+                if fileExtension == "csv" {
+                    count = try await LegacyHistoryCSV.exportHistory(to: destination)
+                } else {
+                    count = try await SafariHistoryExporter.exportHistory(to: destination)
+                }
             case .extensions:
                 count = try await AddonExporter.exportAddons(to: destination)
             }

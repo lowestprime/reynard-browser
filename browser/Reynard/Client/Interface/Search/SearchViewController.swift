@@ -107,8 +107,12 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
     
     // MARK: - Public API
     
-    func updateQuery(_ query: String, openTabs: [UserDataSearch.OpenTab]) {
-        viewModel.updateQuery(query, openTabs: openTabs)
+    func updateQuery(
+        _ query: String,
+        openTabs: [UserDataSearch.OpenTab],
+        allowRemoteSuggestions: Bool
+    ) {
+        viewModel.updateQuery(query, openTabs: openTabs, allowRemoteSuggestions: allowRemoteSuggestions)
     }
     
     func clearSuggestions() {
@@ -236,7 +240,11 @@ final class SearchViewController: UIViewController, UITableViewDataSource, UITab
         case .topSuggestions:
             return results.bestMatch == nil ? nil : bestMatchSpacerView
         case .searchSuggestions:
-            return hasQuery ? makeSectionHeaderView(title: String(format: NSLocalizedString("%@ Suggestions", comment: "Search provider name"), viewModel.searchSuggestionProvider.name)) : nil
+            guard hasQuery else { return nil }
+            let title = viewModel.allowsRemoteSuggestions
+            ? String(format: NSLocalizedString("%@ Suggestions", comment: "Search provider name"), viewModel.searchSuggestionProvider.name)
+            : NSLocalizedString("Search", comment: "Local search action")
+            return makeSectionHeaderView(title: title)
         case .userDataResults:
             return showsUserDataResults ? userDataHeaderView : nil
         }

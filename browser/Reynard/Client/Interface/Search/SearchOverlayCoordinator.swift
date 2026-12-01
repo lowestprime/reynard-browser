@@ -111,6 +111,7 @@ final class SearchOverlayCoordinator {
         updatePresentedLayout()
         if restoresSuggestionsOnFocus {
             restoresSuggestionsOnFocus = false
+            updateSearchResults()
             presentSearchIfNeeded()
         } else {
             clearSuggestions()
@@ -120,32 +121,15 @@ final class SearchOverlayCoordinator {
     
     func addressBar(_ addressBar: AddressBar, didChangeText query: String, previousText: String, isDelete: Bool) {
         browserChrome.addressBar.recordEditForAutocomplete(previousText: previousText, currentText: query, isDelete: isDelete)
-        guard shouldShowSearchSuggestions(in: tabManager.selectedTabMode) else {
-            self.query = query
-            dismissSearch(animated: true) { [weak self] in
-                self?.searchViewController.clearSuggestions()
-            }
-            return
-        }
-        
-        guard !query.isEmpty else {
-            dismissSearch(animated: true) { [weak self] in
-                self?.clearSuggestions()
-            }
-            return
-        }
-        
-        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedQuery.isEmpty else {
-            self.query = query
-            dismissSearch(animated: true)
-            searchViewController.updateQuery(query, openTabs: searchableOpenTabs)
-            return
-        }
-        
         self.query = query
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            clearSuggestions()
+            dismissSearch(animated: true)
+            return
+        }
+        
         presentSearchIfNeeded()
-        searchViewController.updateQuery(query, openTabs: searchableOpenTabs)
+        updateSearchResults()
     }
     
     func addressBarDidEndEditing(_ addressBar: AddressBar) {
@@ -157,9 +141,8 @@ final class SearchOverlayCoordinator {
         }
         
         delegate?.refreshSearchAddressBar()
-        dismissSearch(animated: true) { [weak self] in
-            self?.clearSuggestions()
-        }
+        clearSuggestions()
+        dismissSearch(animated: true)
         if !browserChrome.addressBar.isEditingText {
             setFocused(false, animated: true)
         }
@@ -169,7 +152,6 @@ final class SearchOverlayCoordinator {
     
     private func presentSearchIfNeeded() {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              shouldShowSearchSuggestions(in: tabManager.selectedTabMode),
               !isVisible else {
             return
         }
@@ -215,9 +197,8 @@ final class SearchOverlayCoordinator {
         overlayCoordinator.clearAddressBarScrollDismissal(for: .search)
         browserChrome.addressBar.setEditingState(.inactive)
         delegate?.updateSearchLayout(animated: true, duration: UX.layoutAnimationDuration)
-        dismissSearch(animated: true) {
-            self.clearSuggestions()
-        }
+        clearSuggestions()
+        dismissSearch(animated: true)
         if !browserChrome.addressBar.isEditingText {
             setFocused(false, animated: true)
         }
@@ -242,10 +223,6 @@ final class SearchOverlayCoordinator {
     // MARK: - Layout
     
     private func presentSearch(animated: Bool) {
-        guard shouldShowSearchSuggestions(in: tabManager.selectedTabMode) else {
-            return
-        }
-        
         guard let targetHost = searchContentMode?.overlayHost else {
             return
         }
@@ -311,7 +288,15 @@ final class SearchOverlayCoordinator {
         tabManager.selectTab(tab)
     }
     
-    private func shouldShowSearchSuggestions(in tabMode: TabMode) -> Bool {
+    private func updateSearchResults() {
+        searchViewController.updateQuery(
+            query,
+            openTabs: searchableOpenTabs,
+            allowRemoteSuggestions: allowsRemoteSuggestions(in: tabManager.selectedTabMode)
+        )
+    }
+
+    private func allowsRemoteSuggestions(in tabMode: TabMode) -> Bool {
         guard Prefs.SearchSettings.showSearchSuggestions else {
             return false
         }

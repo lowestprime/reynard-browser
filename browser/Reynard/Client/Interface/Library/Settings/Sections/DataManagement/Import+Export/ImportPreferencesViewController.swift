@@ -256,10 +256,10 @@ final class ImportPreferencesViewController: SettingsTableViewController {
     private func chooseFile() {
         let picker: UIDocumentPickerViewController
         if #available(iOS 14.0, *) {
-            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .html, .zip], asCopy: true)
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .html, .commaSeparatedText, .zip], asCopy: true)
         } else {
             picker = UIDocumentPickerViewController(
-                documentTypes: [kUTTypeJSON as String, kUTTypeHTML as String, kUTTypeZipArchive as String],
+                documentTypes: [kUTTypeJSON as String, kUTTypeHTML as String, kUTTypeCommaSeparatedText as String, kUTTypeZipArchive as String],
                 in: .import
             )
         }

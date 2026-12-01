@@ -24,6 +24,10 @@ with zipfile.ZipFile(ipa) as archive:
             raise SystemExit(f"Empty executable: {extension}")
     engine = root + "Frameworks/GeckoView.framework/Frameworks/"
     archive.getinfo(root + "Frameworks/XUL")
+    for utility in ["pingsender", "plugin-container", "xpcshell", "pk12util", "certutil"]:
+        entry = archive.getinfo(engine + utility)
+        if not (entry.external_attr >> 16) & 0o111:
+            raise SystemExit(f"Executable mode lost for Gecko utility: {utility}")
     module = archive.read(engine + "modules/GeckoViewContent.sys.mjs")
     for event in [b"GeckoView:GoogleDocsPan", b"GeckoView:GoogleDocsContextMenu", b"GeckoView:GoogleDocsClipboardCommand"]:
         if event not in module:

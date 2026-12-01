@@ -17,7 +17,10 @@ final class SearchPreferencesViewController: SettingsTableViewController {
             case .searchEngine:
                 return SettingsSectionText(headerTitle: NSLocalizedString("Search Engine", comment: ""))
             case .searchSuggestions:
-                return SettingsSectionText(headerTitle: NSLocalizedString("Search Suggestions", comment: ""))
+                return SettingsSectionText(
+                    headerTitle: NSLocalizedString("Search Suggestions", comment: ""),
+                    footerTitle: NSLocalizedString("Online suggestions send typed text to the selected provider. Local matches remain available when online suggestions are off.", comment: "Online and local search suggestions")
+                )
             }
         }
     }
@@ -106,7 +109,7 @@ final class SearchPreferencesViewController: SettingsTableViewController {
             
             switch SearchSuggestionsRow.allCases[indexPath.row] {
             case .showSearchSuggestions:
-                return switchCell(title: NSLocalizedString("Show Search Suggestions", comment: ""), accessoryView: showSearchSuggestionsSwitch)
+                return switchCell(title: NSLocalizedString("Online Search Suggestions", comment: ""), accessoryView: showSearchSuggestionsSwitch)
             case .showInPrivateBrowsing:
                 return switchCell(title: NSLocalizedString("Show in Private Browsing", comment: ""), accessoryView: showInPrivateBrowsingSwitch)
             case .searchBrowsingHistory:

@@ -1,0 +1,118 @@
+name: Archive Custom Reynard From Verified Gecko
+
+on:
+  push:
+    branches: ['fork/0.23.3-app-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: custom-app-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    name: Archive current app with matching Gecko checkpoint
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      ENGINE_SOURCE_SHA: 3cf95e6f1b3c8fb226d9405487d76435a09c03c9
+      ENGINE_RUN_ID: '46549006404'
+    steps:
+      - name: Check out current app source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Set up matching Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Verify checkpoint provenance and unchanged engine inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          actual_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ENGINE_RUN_ID" --jq .head_sha)"
+          test "$actual_sha" = "$ENGINE_SOURCE_SHA"
+          git merge-base --is-ancestor "$ENGINE_SOURCE_SHA" HEAD
+          git diff --exit-code "$ENGINE_SOURCE_SHA" HEAD -- \
+            engine patches browser/GeckoView support/idevice \
+            tools/development/build-gecko.sh tools/development/build-idevice.sh \
+            browser/Scripts/AddGecko.sh
+          git rev-parse HEAD
+          xcodebuild -version
+
+      - name: Parse current Swift sources
+        run: |
+          set -euo pipefail
+          find browser/Reynard browser/GeckoView -name '*.swift' -print0 | xargs -0 xcrun swiftc -frontend -parse
+
+      - name: Verify actual streaming legacy CSV reader
+        run: python3 tools/development/test-custom-csv.py
+
+      - name: Download immutable Gecko checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: gecko-dist-3cf95e6f1b3c8fb226d9405487d76435a09c03c9
+          path: engine/firefox
+          run-id: ${{ env.ENGINE_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate engine checkpoint layout
+        run: |
+          set -euo pipefail
+          test -f engine/firefox/obj-aarch64-apple-ios/dist/bin/XUL
+          test -d engine/firefox/obj-aarch64-apple-ios/dist/include
+          test -d engine/firefox/toolkit/mozapps/extensions/default-theme
+          # Artifact transport normalizes files to 0644. Restore the exact
+          # executable/library modes present in the upstream 0.23.3 package.
+          checkpoint_bin="engine/firefox/obj-aarch64-apple-ios/dist/bin"
+          chmod 755 "$checkpoint_bin"/{XUL,pingsender,plugin-container,xpcshell,pk12util,certutil}
+          chmod 755 "$checkpoint_bin"/*.dylib
+          shasum -a 256 engine/firefox/obj-aarch64-apple-ios/dist/bin/XUL
+
+      - name: Install packaging dependencies
+        run: brew install ldid
+
+      - name: Initialize pinned idevice source
+        run: |
+          git submodule sync -- support/idevice
+          git submodule update --init --recursive support/idevice
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Build idevice support
+        run: ./tools/development/build-idevice.sh
+
+      - name: Archive unsigned app
+        run: ./tools/release/build-app.sh --no-signing
+
+      - name: Create standard IPA and verify contents
+        run: |
+          set -euo pipefail
+          ./tools/release/create-ipa.sh
+          python3 tools/release/verify-custom-ipa.py dist/Reynard.ipa
+          shasum -a 256 dist/Reynard.ipa > dist/Reynard.ipa.sha256
+          git rev-parse HEAD > dist/SOURCE_COMMIT.txt
+          printf '%s\n' "$ENGINE_SOURCE_SHA" > dist/ENGINE_SOURCE_COMMIT.txt
+
+      - name: Upload current custom app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reynard-custom-${{ github.sha }}
+          path: |
+            dist/Reynard.ipa
+            dist/Reynard.ipa.sha256
+            dist/SOURCE_COMMIT.txt
+            dist/ENGINE_SOURCE_COMMIT.txt
+          if-no-files-found: error
+          retention-days: 30

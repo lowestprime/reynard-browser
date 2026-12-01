@@ -21,6 +21,7 @@ final class ExportPreferencesViewController: SettingsTableViewController {
     private var counts: [UserDataType: Int] = [:]
     private var countErrors: [UserDataType: String] = [:]
     private var isExporting = false
+    private var exportLegacyHistoryCSV = false
     
     init() {
         super.init(style: .insetGrouped)
@@ -53,8 +54,10 @@ final class ExportPreferencesViewController: SettingsTableViewController {
         switch Section.allCases[section] {
         case .data:
             return UserDataType.allCases.count
-        case .introduction, .action:
+        case .introduction:
             return 1
+        case .action:
+            return 2
         }
     }
     
@@ -73,9 +76,10 @@ final class ExportPreferencesViewController: SettingsTableViewController {
             )
             return cell
         case .action:
-            let isEnabled = !isExporting && !selectedTypes.isEmpty
+            let isCSV = indexPath.row == 1
+            let isEnabled = !isExporting && (isCSV || !selectedTypes.isEmpty)
             let cell = SettingsViewUtils.actionCell(
-                title: NSLocalizedString("Export…", comment: ""),
+                title: isCSV ? "Export History as CSV…" : NSLocalizedString("Export…", comment: ""),
                 tintColor: isEnabled ? view.tintColor : .tertiaryLabel
             )
             cell.textLabel?.textAlignment = .center
@@ -97,7 +101,8 @@ final class ExportPreferencesViewController: SettingsTableViewController {
             cell.imageView?.image = UIImage(named: ImportExportViewUtils.iconName(for: type))
             cell.imageView?.tintColor = view.tintColor
             cell.isUserInteractionEnabled = !isExporting
-            if selectedTypes.contains(type) {
+            let isSelected = (isExporting && exportLegacyHistoryCSV) ? type == .history : selectedTypes.contains(type)
+            if isSelected {
                 if isExporting {
                     let spinner = UIActivityIndicatorView(style: .medium)
                     spinner.startAnimating()
@@ -124,7 +129,8 @@ final class ExportPreferencesViewController: SettingsTableViewController {
         case .introduction:
             return
         case .action:
-            guard !selectedTypes.isEmpty else {
+            exportLegacyHistoryCSV = indexPath.row == 1
+            guard exportLegacyHistoryCSV || !selectedTypes.isEmpty else {
                 return
             }
             chooseFolder()
@@ -183,11 +189,12 @@ final class ExportPreferencesViewController: SettingsTableViewController {
     }
     
     private func exportData(to directoryURL: URL) {
-        guard !isExporting, !selectedTypes.isEmpty else {
+        guard !isExporting, exportLegacyHistoryCSV || !selectedTypes.isEmpty else {
             return
         }
         
-        let types = selectedTypes
+        let isCSV = exportLegacyHistoryCSV
+        let types: Set<UserDataType> = isCSV ? [.history] : selectedTypes
         isExporting = true
         tableView.reloadSections(IndexSet([Section.data.rawValue, Section.action.rawValue]), with: .none)
         
@@ -206,7 +213,7 @@ final class ExportPreferencesViewController: SettingsTableViewController {
                     from: self,
                     message: NSLocalizedString("Exporting in progress…", comment: "")
                 ) {
-                    let fileURL = directoryURL.appendingPathComponent(UserDataExporter.archiveFileName)
+                    let fileURL = directoryURL.appendingPathComponent(isCSV ? LegacyHistoryCSV.fileName : UserDataExporter.archiveFileName)
                     return try await UserDataExporter.exportData(to: fileURL, types: types)
                 }
                 AlertPresenter.show(
